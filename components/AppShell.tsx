@@ -8,7 +8,6 @@ import {
   Flame,
   Sparkles,
   UserCheck,
-  UserPlus,
   Volume2,
   VolumeX,
   X,
@@ -67,7 +66,7 @@ function Shell() {
   const activeAccountLabel =
     usernames.chesscom && usernames.lichess
       ? `${usernames.chesscom} · ${usernames.lichess}`
-      : usernames.chesscom || usernames.lichess || "Hesab qoş";
+      : usernames.chesscom || usernames.lichess || "";
 
   const navItems: {
     id: Tab;
@@ -103,7 +102,7 @@ function Shell() {
   }
 
   return (
-    <div className="h-dvh overflow-hidden flex flex-col max-w-lg mx-auto bg-[#262421] text-[#F3F1EC]">
+    <div className="h-dvh w-full max-w-lg mx-auto overflow-hidden flex flex-col bg-[#262421] text-[#F3F1EC]">
       {/* Global Account Error Toast */}
       <AnimatePresence>
         {accountErrors.length > 0 && (
@@ -130,9 +129,9 @@ function Shell() {
       </AnimatePresence>
 
       {/* Warm Tactile Header */}
-      <header className="h-13 shrink-0 z-30 bg-[#302E2B] border-b border-white/[0.06] px-3.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="h-8 w-8 rounded-xl bg-[#81B64C] border-b-2 border-[#5D8A33] text-white flex items-center justify-center shrink-0 shadow-xs">
+      <header className="h-12 shrink-0 z-30 bg-[#302E2B] border-b border-white/[0.06] px-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="h-7 w-7 rounded-xl bg-[#81B64C] border-b-2 border-[#5D8A33] text-white flex items-center justify-center shrink-0 shadow-xs">
             <Crown className="w-4 h-4" />
           </span>
           <h1 className="text-sm font-extrabold tracking-tight text-[#F3F1EC] truncate">Şahmat Məşqçisi</h1>
@@ -153,29 +152,26 @@ function Shell() {
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setCc(usernames.chesscom);
-              setLi(usernames.lichess);
-              setAccountModalOpen(true);
-            }}
-            className={`h-8 rounded-xl px-3 text-xs font-bold flex items-center gap-1.5 transition-all active:translate-y-[1px] ${
-              hasNames
-                ? "bg-[#3B3834] border-b-2 border-[#22201E] text-[#F3F1EC] hover:bg-[#45423D]"
-                : "bg-[#81B64C] border-b-2 border-[#5D8A33] text-white"
-            }`}
-          >
-            {loadingGames ? (
-              <Spinner className="text-[#81B64C]" />
-            ) : hasNames ? (
-              <UserCheck className="w-3.5 h-3.5 text-[#81B64C]" />
-            ) : (
-              <UserPlus className="w-3.5 h-3.5" />
-            )}
-            <span className="max-w-[130px] truncate">{activeAccountLabel}</span>
-            <ChevronDown className="w-3 h-3 opacity-70" />
-          </button>
+          {/* Show account pill only once usernames are saved so we never duplicate the onboarding CTA */}
+          {hasNames && (
+            <button
+              type="button"
+              onClick={() => {
+                setCc(usernames.chesscom);
+                setLi(usernames.lichess);
+                setAccountModalOpen(true);
+              }}
+              className="h-8 rounded-xl px-2.5 text-xs font-bold flex items-center gap-1.5 bg-[#3B3834] border-b-2 border-[#22201E] text-[#F3F1EC] hover:bg-[#45423D] transition-all active:translate-y-[1px]"
+            >
+              {loadingGames ? (
+                <Spinner className="text-[#81B64C]" />
+              ) : (
+                <UserCheck className="w-3.5 h-3.5 text-[#81B64C]" />
+              )}
+              <span className="max-w-[120px] truncate">{activeAccountLabel}</span>
+              <ChevronDown className="w-3 h-3 opacity-70" />
+            </button>
+          )}
         </div>
       </header>
 
@@ -184,10 +180,10 @@ function Shell() {
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={tab}
-            initial={{ opacity: 0, y: 5 }}
+            initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -5 }}
-            transition={{ duration: 0.15, ease: "easeOut" }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.14, ease: "easeOut" }}
             className="flex-1 min-h-0 flex flex-col overflow-hidden"
           >
             {tab === "analyze" && (
@@ -219,7 +215,7 @@ function Shell() {
         aria-label="Əsas naviqasiya"
         className="shrink-0 z-40 bg-[#302E2B] border-t border-white/[0.06] pb-safe"
       >
-        <div className="max-w-lg mx-auto grid grid-cols-3 h-14">
+        <div className="max-w-lg mx-auto grid grid-cols-3 h-13">
           {navItems.map((item) => {
             const active = tab === item.id;
             const Icon = item.Icon;
@@ -240,7 +236,7 @@ function Shell() {
                   />
                 )}
                 <div className="relative">
-                  <Icon className={`w-5 h-5 ${active ? item.activeColor : ""}`} />
+                  <Icon className={`w-4 h-4 ${active ? item.activeColor : ""}`} />
                   {item.badge !== undefined && (
                     <span className="absolute -top-1.5 -right-3 min-w-4 h-4 rounded-full bg-[#F7B731] text-[#262421] text-[10px] font-extrabold font-mono-num flex items-center justify-center px-1 shadow-xs">
                       {item.badge > 99 ? "99+" : item.badge}
@@ -263,7 +259,7 @@ function Shell() {
       >
         <form className="space-y-4" onSubmit={handleSaveAccounts}>
           <p className="text-xs text-[#B2ADA6] leading-relaxed">
-            Yeni istifadəçi adı daxil etdikdə əvvəlki oyunlar təmizlənir və yeni hesabın oyunları dərhal yüklənir.
+            Yeni istifadəçi adı daxil etdikdə əvvəlki oyunlar təmizlənir və yeni hesabın son oyunu dərhal təhlil edilir.
           </p>
           <label className="block">
             <span className="text-xs font-bold text-[#D1CCC4]">Chess.com istifadəçi adı</span>

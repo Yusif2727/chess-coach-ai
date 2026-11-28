@@ -58,9 +58,27 @@ export function moveLabel(moveNumber: number, color: Color, san: string): string
   return color === "w" ? `${moveNumber}. ${san}` : `${moveNumber}... ${san}`;
 }
 
+export function fmtTimeControl(tc: string | undefined): string {
+  if (!tc || tc === "-") return "Standart";
+  const parts = tc.split("+");
+  const baseSec = parseInt(parts[0], 10);
+  const incSec = parts[1] ? parseInt(parts[1], 10) : 0;
+  if (isNaN(baseSec)) return tc;
+  if (baseSec >= 60) {
+    const mins = Math.round(baseSec / 60);
+    return `${mins}+${incSec}`;
+  }
+  return `${baseSec}s+${incSec}`;
+}
+
 export function fmtDate(ms: number): string {
   try {
-    return new Date(ms).toLocaleDateString("az-AZ", { day: "2-digit", month: "2-digit", year: "numeric" });
+    const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (diffSec < 90) return "Az əvvəl";
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)} dəq əvvəl`;
+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} saat əvvəl`;
+    if (diffSec < 172800) return "Dünən";
+    return new Date(ms).toLocaleDateString("az-AZ", { day: "2-digit", month: "2-digit" });
   } catch {
     return new Date(ms).toISOString().slice(0, 10);
   }

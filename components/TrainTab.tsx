@@ -39,12 +39,16 @@ export default function TrainTab({ goAnalyze }: { goAnalyze: () => void }) {
     );
   }, [puzzles, filter]);
 
-  const active = puzzles.find((p) => p.id === activeId) ?? list[0];
-
+  // Keep the currently active puzzle mounted even right after its status becomes "solved" so the user sees the celebration & coach explanation!
   useEffect(() => {
-    if (activeId && !puzzles.some((p) => p.id === activeId)) setActiveId(null);
-  }, [puzzles, activeId]);
+    if (!activeId && list[0]) {
+      setActiveId(list[0].id);
+    } else if (activeId && !puzzles.some((p) => p.id === activeId)) {
+      setActiveId(list[0]?.id ?? null);
+    }
+  }, [puzzles, list, activeId]);
 
+  const active = puzzles.find((p) => p.id === activeId) ?? list[0];
   const solved = puzzles.filter((p) => p.status === "solved").length;
 
   if (!puzzles.length) {
@@ -67,15 +71,19 @@ export default function TrainTab({ goAnalyze }: { goAnalyze: () => void }) {
   }
 
   const nextPuzzle = () => {
+    if (!list.length) {
+      setActiveId(null);
+      return;
+    }
     const idx = list.findIndex((p) => p.id === active?.id);
-    const nxt = list[(idx + 1) % list.length];
-    setActiveId(nxt && nxt.id !== active?.id ? nxt.id : null);
+    const nxt = idx >= 0 ? list[(idx + 1) % list.length] : list[0];
+    setActiveId(nxt?.id ?? null);
   };
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Compact Header Strip: Pill Filters + Solved Counter */}
-      <div className="shrink-0 px-3.5 py-2.5 border-b border-white/[0.06] bg-[#302E2B]/60 flex items-center justify-between gap-2">
+      <div className="shrink-0 px-3 py-2 border-b border-white/[0.06] bg-[#302E2B]/60 flex items-center justify-between gap-2">
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
           {(
             [
@@ -92,28 +100,28 @@ export default function TrainTab({ goAnalyze }: { goAnalyze: () => void }) {
                 setFilter(k);
                 setActiveId(null);
               }}
-              className={`h-8 whitespace-nowrap rounded-xl px-3 text-xs font-bold flex items-center gap-1.5 transition-all ${
+              className={`h-7 whitespace-nowrap rounded-xl px-2.5 text-xs font-bold flex items-center gap-1 transition-all ${
                 filter === k
                   ? "bg-[#81B64C] text-white border-b-2 border-[#5D8A33]"
                   : "bg-[#302E2B] text-[#B2ADA6] border border-white/[0.06]"
               }`}
             >
-              {k === "rushed" && <Flame className="w-3.5 h-3.5 text-[#F7B731] fill-current" />}
-              {k === "blunder" && <AlertTriangle className="w-3.5 h-3.5 text-[#E05A47]" />}
+              {k === "rushed" && <Flame className="w-3 h-3 text-[#F7B731] fill-current" />}
+              {k === "blunder" && <AlertTriangle className="w-3 h-3 text-[#E05A47]" />}
               <span>{l}</span>
             </button>
           ))}
         </div>
 
-        <div className="flex items-center gap-1.5 text-xs font-extrabold font-mono-num shrink-0 bg-[#302E2B] border border-white/[0.06] rounded-xl px-2.5 py-1.5">
+        <div className="flex items-center gap-1 text-xs font-extrabold font-mono-num shrink-0 bg-[#302E2B] border border-white/[0.06] rounded-xl px-2.5 py-1">
           <CheckCircle2 className="w-3.5 h-3.5 text-[#81B64C]" />
           <span className="text-[#A3D96C]">{solved}</span>
           <span className="text-[#858079]">/ {puzzles.length}</span>
         </div>
       </div>
 
-      {/* Scrollable In-Place Puzzle Workspace */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-2.5 py-2.5 pb-6 no-scrollbar">
+      {/* Scrollable In-Place Puzzle Workspace with safe bottom padding */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2 pb-6 no-scrollbar">
         {active ? (
           <PuzzleView
             key={active.id}
@@ -121,15 +129,28 @@ export default function TrainTab({ goAnalyze }: { goAnalyze: () => void }) {
             onUpdate={(patch) => updatePuzzle(active.id, patch)}
             onNext={nextPuzzle}
             onRemove={() => removePuzzle(active.id)}
-            index={Math.max(0, list.findIndex((p) => p.id === active.id)) + 1}
-            total={list.length}
+            index={Math.max(1, list.findIndex((p) => p.id === active.id) + 1)}
+            total={Math.max(1, list.length)}
           />
         ) : (
           <div className="p-4">
             <Card>
-              <div className="flex flex-col items-center justify-center py-8 text-center">
-                <CheckCircle2 className="w-8 h-8 text-[#81B64C] mb-2.5" />
-                <p className="text-sm font-bold text-[#F3F1EC]">Bu bölmədə bütün tapşırıqlar həll olunub!</p>
+              <div className="flex flex-col items-center justify-center py-6 text-center space-y-3">
+                <CheckCircle2 className="w-8 h-8 text-[#81B64C]" />
+                <div>
+                  <p className="text-sm font-bold text-[#F3F1EC]">Bütün tapşırıqları həll etdin!</p>
+                  <p className="text-xs text-[#B2ADA6] mt-1">
+                    Daha çox məşq üçün yeni oyun təhlil et və ya bütün tapşırıqlara bax.
+                  </p>
+                </div>
+                <div className="flex gap-2 w-full pt-1">
+                  <Button variant="secondary" className="flex-1" onClick={() => setFilter("all")}>
+                    Hamısına bax
+                  </Button>
+                  <Button className="flex-1" onClick={goAnalyze}>
+                    Yeni oyun təhlil et
+                  </Button>
+                </div>
               </div>
             </Card>
           </div>
@@ -284,21 +305,21 @@ function PuzzleView({
     state === "revealed" && best ? [{ from: best.from, to: best.to, color: "rgba(129, 182, 76, 0.88)" }] : [];
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       {/* Clean Puzzle Prompt Banner */}
-      <div className="mx-1 rounded-2xl bg-[#302E2B] border border-white/[0.06] px-3.5 py-2.5 flex items-center justify-between gap-2">
-        <div className="min-w-0 flex items-center gap-2.5">
+      <div className="rounded-2xl bg-[#302E2B] border border-white/[0.06] px-3 py-2 flex items-center justify-between gap-2">
+        <div className="min-w-0 flex items-center gap-2">
           <ColorDot color={puzzle.color} />
-          <div>
-            <div className="text-xs font-extrabold text-[#F3F1EC]">
+          <div className="truncate">
+            <div className="text-xs font-extrabold text-[#F3F1EC] truncate">
               {COLOR_LABEL[puzzle.color]} oynayır — ən güclü gedişi tap
             </div>
-            <div className="text-[11px] text-[#9E9992]">
+            <div className="text-[11px] text-[#9E9992] truncate">
               Tapşırıq {index}/{total} · vs {puzzle.opponent}
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           {puzzle.rushed && (
             <Badge tone="yellow">
               <Flame className="w-3 h-3 text-[#F7B731] fill-current" />
@@ -311,8 +332,8 @@ function PuzzleView({
         </div>
       </div>
 
-      {/* Full-Width Hero Interactive Board */}
-      <div className="w-full">
+      {/* Viewport-Constrained Interactive Board so action buttons below are NEVER covered by bottom nav! */}
+      <div className="w-full max-w-[min(100%,42dvh)] mx-auto">
         <Board
           fen={fen}
           orientation={puzzle.color === "w" ? "white" : "black"}
@@ -324,16 +345,16 @@ function PuzzleView({
         />
       </div>
 
-      {/* Status Messages */}
-      <div className="px-1 space-y-3">
+      {/* Status Messages & Action Buttons */}
+      <div className="space-y-2.5">
         {msg && (
-          <div className="rounded-2xl bg-[#E05A47]/18 border border-[#E05A47]/30 px-3.5 py-2.5 text-xs font-bold text-[#F58273] flex items-center justify-center gap-2">
+          <div className="rounded-2xl bg-[#E05A47]/18 border border-[#E05A47]/30 px-3 py-2 text-xs font-bold text-[#F58273] flex items-center justify-center gap-2">
             <XCircle className="w-4 h-4 shrink-0" />
             <span>{msg}</span>
           </div>
         )}
         {state === "solved" && (
-          <div className="rounded-2xl bg-[#81B64C]/20 border border-[#81B64C]/40 px-3.5 py-2.5 text-xs text-[#A3D96C] font-extrabold flex items-center justify-center gap-2">
+          <div className="rounded-2xl bg-[#81B64C]/20 border border-[#81B64C]/40 px-3 py-2 text-xs text-[#A3D96C] font-extrabold flex items-center justify-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0 text-[#81B64C]" />
             <span>
               Əla tapdın! <span className="font-mono-num">{puzzle.bestSan}</span> ən güclü gediş idi.
@@ -341,15 +362,14 @@ function PuzzleView({
           </div>
         )}
         {state === "revealed" && (
-          <div className="rounded-2xl bg-[#F7B731]/18 border border-[#F7B731]/30 px-3.5 py-2.5 text-xs text-[#FCD34D] font-extrabold text-center">
+          <div className="rounded-2xl bg-[#F7B731]/18 border border-[#F7B731]/30 px-3 py-2 text-xs text-[#FCD34D] font-extrabold text-center">
             Düzgün gediş: <span className="font-mono-num">{puzzle.bestSan}</span> (oyunda{" "}
             <span className="font-mono-num text-[#F58273]">{puzzle.playedSan}</span> oynamışdın)
           </div>
         )}
 
-        {/* Action Buttons & Coach Speech Bubble Explanation */}
         {state === "playing" ? (
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-2">
             <Button variant="secondary" onClick={giveUp}>
               <Eye className="w-4 h-4 text-[#58B4EE]" />
               <span>Cavabı göstər</span>
@@ -360,7 +380,7 @@ function PuzzleView({
             </Button>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             <div className="grid grid-cols-3 gap-2">
               <Button variant="secondary" onClick={retry}>
                 <RotateCcw className="w-4 h-4" />
@@ -377,11 +397,11 @@ function PuzzleView({
             </div>
 
             {/* Coach Speech Bubble Explanation */}
-            <div className="rounded-2xl bg-[#302E2B] border border-white/[0.06] p-4 flex items-start gap-3">
-              <div className="h-10 w-10 rounded-2xl bg-[#81B64C] border-b-2 border-[#5D8A33] text-white flex items-center justify-center shrink-0">
+            <div className="rounded-2xl bg-[#302E2B] border border-white/[0.06] p-3.5 flex items-start gap-2.5">
+              <div className="h-9 w-9 rounded-xl bg-[#81B64C] border-b-2 border-[#5D8A33] text-white flex items-center justify-center shrink-0">
                 <GraduationCap className="w-5 h-5" />
               </div>
-              <div className="flex-1 rounded-2xl rounded-tl-xs bg-[#3B3834] border border-white/[0.07] p-3">
+              <div className="flex-1 rounded-2xl rounded-tl-xs bg-[#3B3834] border border-white/[0.07] p-2.5">
                 {puzzle.explanation ? (
                   <div className="text-xs space-y-1.5 text-[#F3F1EC] leading-relaxed">
                     <p>

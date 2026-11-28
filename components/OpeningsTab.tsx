@@ -60,9 +60,9 @@ export default function OpeningsTab({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Top Color Summary & Filter Strip */}
-      <div className="shrink-0 px-3.5 pt-3 pb-2.5 border-b border-white/[0.06] bg-[#302E2B]/60 space-y-2.5">
-        <div className="grid grid-cols-2 gap-2.5">
+      {/* Top Interactive Color Summary Cards (Tap to filter by White/Black; no redundant second row of filter pills!) */}
+      <div className="shrink-0 px-3 pt-2.5 pb-2 border-b border-white/[0.06] bg-[#302E2B]/60">
+        <div className="grid grid-cols-2 gap-2">
           {stats.colors.map((c) => {
             const isSelected = colorFilter === c.color;
             return (
@@ -70,9 +70,9 @@ export default function OpeningsTab({
                 key={c.color}
                 type="button"
                 onClick={() => setColorFilter((prev) => (prev === c.color ? "all" : c.color))}
-                className={`rounded-2xl p-3 text-left border transition-all active:scale-[0.98] ${
+                className={`rounded-2xl p-2.5 text-left border transition-all active:scale-[0.98] ${
                   isSelected
-                    ? "bg-[#383531] border-[#81B64C]/55 shadow-sm"
+                    ? "bg-[#383531] border-[#81B64C]/65 ring-1 ring-[#81B64C]/35"
                     : "bg-[#302E2B] border-white/[0.06] hover:border-white/[0.14]"
                 }`}
               >
@@ -81,46 +81,22 @@ export default function OpeningsTab({
                     <ColorDot color={c.color} />
                     <span>{COLOR_LABEL[c.color]} ilə</span>
                   </span>
-                  <span className="text-base font-extrabold font-mono-num text-[#F3F1EC]">{c.winrate}%</span>
+                  <span className="text-sm font-extrabold font-mono-num text-[#F3F1EC]">{c.winrate}%</span>
                 </div>
-                <div className="text-[11px] text-[#9E9992] font-mono-num mt-1 mb-2">
-                  {c.win}Q / {c.draw}H / {c.loss}M
+                <div className="text-[10px] text-[#9E9992] font-mono-num mt-1 mb-1.5">
+                  {c.win} qələbə · {c.draw} heç-heçə · {c.loss} məğlub.
                 </div>
                 <WDLBar win={c.win} draw={c.draw} loss={c.loss} />
               </button>
             );
           })}
         </div>
-
-        {/* Horizontal Filter Pills */}
-        <div className="flex gap-2">
-          {(
-            [
-              ["all", "Hamısı"],
-              ["w", "Ağ ilə"],
-              ["b", "Qara ilə"],
-            ] as const
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setColorFilter(k)}
-              className={`h-8 rounded-xl px-3.5 text-xs font-bold transition-all ${
-                colorFilter === k
-                  ? "bg-[#81B64C] text-white border-b-2 border-[#5D8A33]"
-                  : "bg-[#302E2B] text-[#B2ADA6] border border-white/[0.06]"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
       </div>
 
       {/* Scrollable In-Place Openings List */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3 space-y-3 no-scrollbar">
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2.5 space-y-2.5 pb-6 no-scrollbar">
         {/* Coach Opening Tip Box */}
-        <div className="rounded-2xl bg-[#302E2B] border border-white/[0.06] p-3.5 space-y-1.5">
+        <div className="rounded-2xl bg-[#302E2B] border border-white/[0.06] p-3 space-y-1.5">
           <div className="text-xs font-extrabold text-[#F7B731] flex items-center gap-1.5">
             <Lightbulb className="w-4 h-4 text-[#F7B731]" />
             <span>Məşqçi Tövsiyəsi</span>
@@ -151,7 +127,7 @@ export default function OpeningsTab({
         </div>
 
         {/* Opening Accordion Cards */}
-        <ul className="space-y-2.5">
+        <ul className="space-y-2">
           {filteredRows.map((r) => (
             <OpeningItem key={`${r.color}-${r.family}`} row={r} />
           ))}
@@ -206,13 +182,14 @@ function OpeningItem({ row }: { row: OpeningRow }) {
     <li className="rounded-2xl bg-[#302E2B] border border-white/[0.06] overflow-hidden shadow-xs">
       <button
         type="button"
-        className="w-full p-3.5 text-left transition-colors hover:bg-white/[0.02] active:scale-[0.99]"
+        className="w-full p-3 text-left transition-colors hover:bg-white/[0.02] active:scale-[0.99]"
         onClick={toggle}
       >
         <div className="flex items-center justify-between gap-2">
           <span className="font-bold text-xs text-[#F3F1EC] truncate flex items-center gap-2">
             <ColorDot color={row.color} />
             <span className="truncate">{row.family}</span>
+            <span className="text-[10px] font-normal text-[#9E9992] shrink-0">({COLOR_LABEL[row.color]})</span>
           </span>
           <div className="flex items-center gap-1.5 shrink-0">
             <Badge
@@ -226,12 +203,12 @@ function OpeningItem({ row }: { row: OpeningRow }) {
             />
           </div>
         </div>
-        <div className="flex items-center gap-3 mt-2.5">
+        <div className="flex items-center gap-3 mt-2">
           <div className="flex-1">
             <WDLBar win={row.win} draw={row.draw} loss={row.loss} />
           </div>
           <span className="text-[11px] text-[#9E9992] font-mono-num whitespace-nowrap">
-            {row.win}Q / {row.draw}H / {row.loss}M
+            {row.win}Q · {row.draw}H · {row.loss}M
           </span>
         </div>
       </button>
@@ -239,17 +216,17 @@ function OpeningItem({ row }: { row: OpeningRow }) {
       <AnimatePresence initial={false}>
         {open && (
           <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.2, ease: "easeInOut" }}
-            className="overflow-hidden border-t border-white/[0.06]"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="border-t border-white/[0.06]"
           >
-            <div className="p-3.5 space-y-3 bg-[#262421]">
+            <div className="p-3 space-y-2.5 bg-[#262421]">
               {loading ? (
-                <div className="space-y-2.5">
+                <div className="space-y-2">
                   <Skeleton className="h-4 w-44" />
-                  <Skeleton className="h-56 w-full rounded-xl" />
+                  <Skeleton className="h-52 w-52 mx-auto rounded-xl" />
                 </div>
               ) : dev ? (
                 <>
@@ -263,24 +240,25 @@ function OpeningItem({ row }: { row: OpeningRow }) {
                     ) : (
                       <span className="text-[#7CC7F5] font-semibold">(rəqib)</span>
                     )}
-                    {dev.openingName && <div className="text-[11px] text-[#9E9992] mt-0.5">{dev.openingName}</div>}
                   </div>
-                  <Board
-                    fen={dev.fenBefore}
-                    orientation={row.color === "w" ? "white" : "black"}
-                    arrows={engineArrow ? [engineArrow] : arrows}
-                    id={`op-${row.color}-${row.family}`}
-                  />
+                  <div className="w-full max-w-[230px] mx-auto">
+                    <Board
+                      fen={dev.fenBefore}
+                      orientation={row.color === "w" ? "white" : "black"}
+                      arrows={engineArrow ? [engineArrow] : arrows}
+                      id={`op-${row.color}-${row.family}`}
+                    />
+                  </div>
                   {dev.alternatives.length > 0 && (
                     <div>
-                      <p className="text-[11px] font-semibold text-[#B2ADA6] mb-1.5">
+                      <p className="text-[11px] font-semibold text-[#B2ADA6] mb-1">
                         {dev.byUser ? "Ustad oyunlarında ən yaxşı davamlar:" : "Ustadların bu mövqedə seçimi:"}
                       </p>
-                      <div className="space-y-1.5">
+                      <div className="space-y-1">
                         {dev.alternatives.map((a) => (
                           <div
                             key={a.san}
-                            className="flex justify-between text-xs rounded-xl bg-[#302E2B] border border-white/[0.06] px-3 py-2 font-mono-num"
+                            className="flex justify-between text-xs rounded-xl bg-[#302E2B] border border-white/[0.06] px-3 py-1.5 font-mono-num"
                           >
                             <b className="text-[#A3D96C]">{a.san}</b>
                             <span className="text-[#B2ADA6]">{a.scoreForMover}% uğur</span>

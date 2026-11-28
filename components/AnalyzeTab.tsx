@@ -23,7 +23,6 @@ import {
   SkipBack,
   SkipForward,
   Sparkles,
-  UserPlus,
   Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -38,6 +37,7 @@ import {
   fmtDate,
   fmtEval,
   fmtSec,
+  fmtTimeControl,
   moveLabel,
 } from "@/lib/format";
 import { playChessSound, playMoveSanSound } from "@/lib/sound";
@@ -52,6 +52,8 @@ const QUICK_QUESTIONS = [
   "Hara fokuslanmalı idim?",
   "Planım nə olmalı idi?",
 ] as const;
+
+const STARTING_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 /** Parses inline **bold**, *italic*, and `code/move` tokens into styled React nodes without raw * or ` characters. */
 function renderFormattedInline(line: string) {
@@ -127,10 +129,11 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
   const [cc, setCc] = useState("");
   const [li, setLi] = useState("");
   const [errors, setErrors] = useState<string[]>([]);
-  const [progress, setProgress] = useState<{ pct: number; label: string } | null>(null);
+  const [progress, setProgress] = useState<{ pct: number; label: string; game?: GameSummary } | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const busy = useRef(false);
+  const lastAutoAnalyzedVersion = useRef<number>(-1);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -138,12 +141,21 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
     setLi(usernames.lichess);
   }, [hydrated, usernames]);
 
-  // Clear local errors and progress whenever user switches account
   useEffect(() => {
     setErrors([]);
     setProgress(null);
     busy.current = false;
   }, [accountVersion]);
+
+  // Immediately auto-analyze the latest game right after account connect/switch finishes fetching games!
+  useEffect(() => {
+    if (!hydrated || loadingGames || current || busy.current) return;
+    if (accountVersion > 0 && games.length > 0 && lastAutoAnalyzedVersion.current !== accountVersion) {
+      lastAutoAnalyzedVersion.current = accountVersion;
+      runAnalysis(games[0]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, loadingGames, games, current, accountVersion]);
 
   useEffect(() => {
     if (!toast) return;
@@ -164,12 +176,12 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
     busy.current = true;
     setPickerOpen(false);
     setErrors([]);
-    setProgress({ pct: 0, label: "Başlanır…" });
+    setProgress({ pct: 4, label: "Son oyunun təhlil edilir…", game });
     try {
-      const analysis = await analyzeGame(game, (pct, label) => setProgress({ pct, label }));
+      const analysis = await analyzeGame(game, (pct, label) => setProgress({ pct, label, game }));
       setCurrent({ analysis });
       const added = addPuzzles(puzzlesFromAnalysis(analysis));
-      if (added > 0) setToast(`${added} yeni məşq tapşırığı hazırlandı`);
+      if (added > 0) setToast(`${added} kritik mövqe "Məşq" bölməsinə əlavə olundu`);
       if (analysis.critical.length) {
         requestCoach(buildCoachRequest(analysis))
           .then((coach) => {
@@ -206,7 +218,11 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
 
   async function saveOnboardingNames(e: React.FormEvent) {
     e.preventDefault();
-    await switchAccount({ chesscom: cc, lichess: li });
+    const list = await switchAccount({ chesscom: cc, lichess: li });
+    if (list[0]) {
+      lastAutoAnalyzedVersion.current = accountVersion + 1;
+      await runAnalysis(list[0]);
+    }
   }
 
   function openGamePicker() {
@@ -233,9 +249,9 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
         )}
       </AnimatePresence>
 
-      {/* Compact Top Game Strip (Fixed above scroll viewport so it never clips content below) */}
+      {/* Compact Top Game Strip */}
       {hasNames && (
-        <div className="shrink-0 z-30 px-3.5 py-2.5 bg-[#302E2B] border-b border-white/[0.06] flex items-center justify-between gap-2">
+        <div className="shrink-0 z-30 px-3 py-2 bg-[#302E2B] border-b border-white/[0.06] flex items-center justify-between gap-2">
           <div className="min-w-0 flex-1">
             {current ? (
               <div className="flex items-center gap-2 min-w-0">
@@ -260,27 +276,29 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
                       {OUTCOME_LABEL[current.analysis.game.outcome]}
                     </Badge>
                   </div>
-                  <div className="text-[11px] text-[#9E9992] truncate">{current.analysis.game.opening}</div>
+                  <div className="text-[10px] text-[#9E9992] truncate">
+                    {current.analysis.game.opening} · {fmtTimeControl(current.analysis.game.timeControl)}
+                  </div>
                 </div>
               </div>
             ) : loadingGames ? (
               <div className="flex items-center gap-2 text-xs text-[#B2ADA6]">
                 <Spinner className="text-[#81B64C]" />
-                <span>Yeni hesabın oyunları yüklənir…</span>
+                <span>Oyunlar yüklənir…</span>
               </div>
             ) : (
               <div className="text-xs font-medium text-[#B2ADA6] truncate">
-                {games.length > 0 ? `${games.length} oyun tapıldı` : "Təhlil üçün oyun seç"}
+                {games.length > 0 ? "Təhlil üçün oyun seç" : "Hesab bağlıdır"}
               </div>
             )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={openGamePicker}
               disabled={!!progress}
-              className="h-9 rounded-xl px-3 bg-[#3B3834] hover:bg-[#45423D] border-b-3 border-[#22201E] active:border-b-0 active:translate-y-[2px] text-xs font-bold text-[#F3F1EC] flex items-center gap-1.5 transition-all disabled:opacity-45"
+              className="h-8 rounded-xl px-2.5 bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] active:translate-y-[1px] text-xs font-bold text-[#F3F1EC] flex items-center gap-1.5 transition-all disabled:opacity-45"
             >
               <History className="w-3.5 h-3.5 text-[#58B4EE]" />
               <span>Oyun seç</span>
@@ -290,7 +308,7 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
               type="button"
               onClick={analyzeLatest}
               disabled={!!progress || loadingGames}
-              className="h-9 rounded-xl px-3.5 bg-[#81B64C] hover:bg-[#8CC255] border-b-3 border-[#5D8A33] active:border-b-0 active:translate-y-[2px] text-white text-xs font-bold flex items-center gap-1.5 transition-all disabled:opacity-45 shadow-xs"
+              className="h-8 rounded-xl px-3 bg-[#81B64C] hover:bg-[#8CC255] border-b-2 border-[#5D8A33] active:translate-y-[1px] text-white text-xs font-bold flex items-center gap-1 transition-all disabled:opacity-45 shadow-xs"
             >
               {loadingGames || progress ? <Spinner /> : <Zap className="w-3.5 h-3.5 fill-current" />}
               <span>Son oyun</span>
@@ -299,37 +317,39 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
         </div>
       )}
 
-      {/* Scrollable Inner Viewport */}
-      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar scroll-pt-4 flex flex-col">
-        {/* Local Error Banner */}
-        {errors.length > 0 && (
-          <div className="shrink-0 mx-3.5 mt-3 rounded-2xl bg-[#E05A47]/15 border border-[#E05A47]/30 px-3.5 py-2.5 text-xs text-[#F58273] space-y-1">
-            {errors.map((e, i) => (
-              <p key={i} className="flex items-center gap-2 font-medium">
-                <AlertCircle className="w-4 h-4 shrink-0 text-[#E05A47]" />
-                <span>{e}</span>
-              </p>
-            ))}
-          </div>
-        )}
+      {/* Local Error Banner */}
+      {errors.length > 0 && (
+        <div className="shrink-0 mx-3 mt-2 rounded-2xl bg-[#E05A47]/15 border border-[#E05A47]/30 px-3 py-2 text-xs text-[#F58273] space-y-1">
+          {errors.map((e, i) => (
+            <p key={i} className="flex items-center gap-2 font-medium">
+              <AlertCircle className="w-4 h-4 shrink-0 text-[#E05A47]" />
+              <span>{e}</span>
+            </p>
+          ))}
+        </div>
+      )}
 
-        {/* Progress State */}
-        {progress && (
-          <div className="px-3.5 pt-4 shrink-0">
-            <Card>
-              <Progress value={progress.pct} label={progress.label} />
-            </Card>
-          </div>
-        )}
-
-        {/* First-Time Account Setup */}
-        {!hasNames && hydrated && (
-          <div className="flex-1 min-h-0 flex items-center justify-center p-4">
-            <Card title="Şahmat Hesabını Qoş" icon={<UserPlus className="w-5 h-5 text-[#81B64C]" />} className="w-full">
-              <form className="space-y-3.5" onSubmit={saveOnboardingNames}>
-                <p className="text-xs text-[#B2ADA6] leading-relaxed">
-                  Oyunlarını gətirmək və fərdi məşqçini aktivləşdirmək üçün Chess.com və ya Lichess adını yaz.
+      {/* First-Time Account Setup (With Empathetic Coach Hook & Zero Competing Header CTA) */}
+      {!hasNames && hydrated && (
+        <div className="flex-1 min-h-0 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="w-full max-w-sm space-y-3">
+            {/* Coach Welcome Speech Bubble */}
+            <div className="flex items-start gap-3">
+              <div className="h-11 w-11 rounded-2xl bg-[#81B64C] border-b-3 border-[#5D8A33] text-white flex items-center justify-center shrink-0 shadow-sm">
+                <GraduationCap className="w-6 h-6" />
+              </div>
+              <div className="flex-1 rounded-2xl rounded-tl-xs bg-[#302E2B] border border-white/[0.07] p-3.5 shadow-sm">
+                <p className="text-xs font-bold text-[#F3F1EC] leading-snug">
+                  Son oyunda harada üstünlüyü əldən verdiyini 10 saniyədə birlikdə tapaq.
                 </p>
+                <p className="text-[11px] text-[#B2ADA6] mt-1">
+                  İstifadəçi adını yaz — son oyunun dərhal taxtada açılacaq.
+                </p>
+              </div>
+            </div>
+
+            <Card className="w-full">
+              <form className="space-y-3" onSubmit={saveOnboardingNames}>
                 <label className="block">
                   <span className="text-xs font-bold text-[#D1CCC4]">Chess.com istifadəçi adı</span>
                   <input
@@ -338,7 +358,7 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
                     autoCapitalize="none"
                     autoCorrect="off"
                     placeholder="məs. hikaru"
-                    className="mt-1.5 w-full rounded-xl bg-[#262421] border border-white/[0.1] px-3.5 py-3 text-sm outline-none focus:border-[#81B64C]"
+                    className="mt-1 w-full rounded-xl bg-[#262421] border border-white/[0.1] px-3.5 py-2.5 text-sm outline-none focus:border-[#81B64C]"
                   />
                 </label>
                 <label className="block">
@@ -349,68 +369,99 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
                     autoCapitalize="none"
                     autoCorrect="off"
                     placeholder="məs. DrNykterstein"
-                    className="mt-1.5 w-full rounded-xl bg-[#262421] border border-white/[0.1] px-3.5 py-3 text-sm outline-none focus:border-[#81B64C]"
+                    className="mt-1 w-full rounded-xl bg-[#262421] border border-white/[0.1] px-3.5 py-2.5 text-sm outline-none focus:border-[#81B64C]"
                   />
                 </label>
                 <Button type="submit" className="w-full">
-                  Yadda saxla və Başla
+                  <Zap className="w-4 h-4 fill-current" />
+                  <span>Son Oyunumu Təhlil Et</span>
                 </Button>
               </form>
             </Card>
           </div>
-        )}
+        </div>
+      )}
 
-        {/* Account Loading or Ready State (When no analysis is open yet) */}
-        {hasNames && !current && !progress && (
-          <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-5">
-            {loadingGames ? (
-              <Card className="w-full space-y-3">
-                <div className="flex items-center gap-2.5 text-sm font-bold text-[#F3F1EC]">
-                  <Spinner className="text-[#81B64C]" />
-                  <span>{usernames.chesscom || usernames.lichess} üçün oyunlar gətirilir…</span>
-                </div>
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-              </Card>
-            ) : (
-              <div className="w-full max-w-sm rounded-3xl bg-[#302E2B] border border-white/[0.06] p-6 text-center shadow-lg">
-                <div className="h-14 w-14 rounded-2xl bg-[#81B64C]/20 border border-[#81B64C]/35 text-[#81B64C] flex items-center justify-center mx-auto mb-3.5">
-                  <GraduationCap className="w-7 h-7" />
-                </div>
-                <h2 className="text-base font-extrabold text-[#F3F1EC]">
-                  Xoş gəldin, {usernames.chesscom || usernames.lichess}!
-                </h2>
-                <p className="text-xs text-[#B2ADA6] mt-1.5 mb-5 leading-relaxed">
-                  {games.length > 0
-                    ? `Hesabından ${games.length} son oyun yükləndi. Son oyununu təhlil et və ya siyahıdan seç.`
-                    : "Son oyununu bir toxunuşla təhlil et və ya oyun siyahısını aç."}
-                </p>
-                <div className="flex gap-2.5">
-                  <Button variant="secondary" className="flex-1" onClick={openGamePicker}>
-                    <History className="w-4 h-4 text-[#58B4EE]" />
-                    <span>Oyun seç</span>
-                  </Button>
-                  <Button className="flex-1" onClick={analyzeLatest} disabled={loadingGames}>
-                    <Zap className="w-4 h-4 fill-current" />
-                    <span>Son oyun</span>
-                  </Button>
-                </div>
-                <button
-                  type="button"
-                  onClick={onOpenAccountModal}
-                  className="mt-4 text-xs font-semibold text-[#9E9992] hover:text-[#F3F1EC] transition-colors"
+      {/* Progress State WITH Live Chessboard Preview (Never a blank dark void!) */}
+      {progress && (
+        <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-4 space-y-3">
+          <div className="w-full max-w-[300px] opacity-85 pointer-events-none">
+            <Board
+              fen={STARTING_FEN}
+              orientation={progress.game?.userColor === "b" ? "black" : "white"}
+              id="loading-preview-board"
+            />
+          </div>
+          <Card className="w-full max-w-sm">
+            {progress.game && (
+              <div className="flex items-center justify-between text-xs font-bold text-[#F3F1EC] mb-2">
+                <span className="flex items-center gap-1.5 truncate">
+                  <ColorDot color={progress.game.userColor} />
+                  <span className="truncate">
+                    vs {progress.game.userColor === "w" ? progress.game.black : progress.game.white}
+                  </span>
+                </span>
+                <Badge
+                  tone={
+                    progress.game.outcome === "win"
+                      ? "green"
+                      : progress.game.outcome === "loss"
+                        ? "red"
+                        : "slate"
+                  }
                 >
-                  Başqa hesaba keç
-                </button>
+                  {OUTCOME_LABEL[progress.game.outcome]}
+                </Badge>
               </div>
             )}
-          </div>
-        )}
+            <Progress value={progress.pct} label={progress.label} />
+          </Card>
+        </div>
+      )}
 
-        {/* Main Analysis View */}
-        {current && !progress && <AnalysisView analysis={current.analysis} coach={current.coach} />}
-      </div>
+      {/* Account Loading or Ready State (When no analysis is open yet) */}
+      {hasNames && !current && !progress && (
+        <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-5">
+          {loadingGames ? (
+            <Card className="w-full space-y-3">
+              <div className="flex items-center gap-2.5 text-sm font-bold text-[#F3F1EC]">
+                <Spinner className="text-[#81B64C]" />
+                <span>{usernames.chesscom || usernames.lichess} üçün oyunlar gətirilir…</span>
+              </div>
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+            </Card>
+          ) : (
+            <div className="w-full max-w-sm rounded-3xl bg-[#302E2B] border border-white/[0.06] p-5 text-center shadow-lg">
+              <div className="h-12 w-12 rounded-2xl bg-[#81B64C]/20 border border-[#81B64C]/35 text-[#81B64C] flex items-center justify-center mx-auto mb-3">
+                <GraduationCap className="w-6 h-6" />
+              </div>
+              <h2 className="text-base font-extrabold text-[#F3F1EC]">
+                {games.length > 0 ? "Son Oyunun Hazırdır" : `Xoş gəldin, ${usernames.chesscom || usernames.lichess}`}
+              </h2>
+              <p className="text-xs text-[#B2ADA6] mt-1 mb-4 leading-relaxed">
+                {games[0]
+                  ? `Son oyunun: vs ${games[0].userColor === "w" ? games[0].black : games[0].white} (${OUTCOME_LABEL[games[0].outcome]}).`
+                  : "Təhlilə başlamaq üçün aşağıdakı düyməyə toxun."}
+              </p>
+              <Button className="w-full" onClick={analyzeLatest} disabled={loadingGames}>
+                <Zap className="w-4 h-4 fill-current" />
+                <span>Son Oyunumu Təhlil Et</span>
+              </Button>
+              <button
+                type="button"
+                onClick={openGamePicker}
+                className="mt-3 text-xs font-bold text-[#58B4EE] hover:underline block w-full py-1"
+              >
+                Başqa oyun seç ({games.length})
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Main Split-View Analysis View (Board pinned on top, Coach/Moves/Summary scrolls underneath!) */}
+      {current && !progress && <AnalysisView analysis={current.analysis} coach={current.coach} />}
 
       {/* Slide-Up Game Picker Bottom Sheet */}
       <BottomSheet
@@ -470,7 +521,7 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
                     }`}
                   >
                     <span
-                      className={`w-2 h-9 rounded-full shrink-0 ${
+                      className={`w-2 h-10 rounded-full shrink-0 ${
                         g.outcome === "win"
                           ? "bg-[#81B64C]"
                           : g.outcome === "loss"
@@ -482,16 +533,22 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
                       <span className="flex items-center gap-2 text-xs font-bold text-[#F3F1EC] truncate">
                         <ColorDot color={g.userColor} />
                         <span className="truncate">vs {g.userColor === "w" ? g.black : g.white}</span>
+                        <Badge
+                          tone={g.outcome === "win" ? "green" : g.outcome === "loss" ? "red" : "slate"}
+                          className="shrink-0"
+                        >
+                          {OUTCOME_LABEL[g.outcome]}
+                        </Badge>
                       </span>
-                      <span className="block text-[11px] text-[#9E9992] truncate mt-0.5">
-                        {g.opening} · <span className="font-mono-num">{g.timeControl}</span>
+                      <span className="block text-[11px] text-[#9E9992] truncate mt-1">
+                        {g.opening} · <span className="font-mono-num">{fmtTimeControl(g.timeControl)}</span>
                       </span>
                     </span>
                     <span className="text-right text-[10px] text-[#9E9992] shrink-0">
                       <span className="block font-bold text-[#C4BFB8]">
                         {g.platform === "lichess" ? "Lichess" : "Chess.com"}
                       </span>
-                      <span className="font-mono-num">{fmtDate(g.endTime)}</span>
+                      <span>{fmtDate(g.endTime)}</span>
                       {isCached && (
                         <span className="inline-flex items-center text-[#81B64C] ml-1" title="Təhlil olunub">
                           <Check className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -515,7 +572,9 @@ type SubTab = "coach" | "moves" | "summary";
 
 function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: CoachResponse }) {
   const { game, moves } = analysis;
-  const [ply, setPly] = useState<number>(-1);
+  // Auto-jump directly to the #1 critical mistake when a game analysis opens!
+  const firstCriticalPly = analysis.critical[0]?.ply ?? -1;
+  const [ply, setPly] = useState<number>(firstCriticalPly);
   const [subTab, setSubTab] = useState<SubTab>("coach");
 
   const [chatMessages, setChatMessages] = useState<CoachChatMessage[]>([]);
@@ -523,8 +582,8 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
   const [chatLoading, setChatLoading] = useState(false);
 
   useEffect(() => {
-    setPly(-1);
-  }, [analysis.gameId]);
+    setPly(analysis.critical[0]?.ply ?? -1);
+  }, [analysis.gameId, analysis.critical]);
 
   useEffect(() => {
     setChatMessages([]);
@@ -614,10 +673,11 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
   }
 
   return (
-    <div className="flex flex-col pb-6">
-      {/* Hero Full-Width Chessboard + Thin Eval Bar */}
-      <div className="px-2.5 pt-2.5">
-        <div className="flex gap-1.5 items-stretch w-full">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+      {/* PINNED TOP SECTION: Chessboard + Move Transport + Sub-Tab Switcher (Never scrolls off screen!) */}
+      <div className="shrink-0 px-2.5 pt-1.5 pb-1.5 border-b border-white/[0.06] bg-[#262421]">
+        {/* Responsive Board Container: large enough for thumb play, compact enough to keep Coach visible below */}
+        <div className="flex gap-1.5 items-stretch w-full max-w-[min(100%,35dvh)] mx-auto">
           <EvalBar cp={evalNow} flip={game.userColor === "b"} />
           <div className="flex-1 min-w-0">
             <Board
@@ -629,13 +689,11 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
             />
           </div>
         </div>
-      </div>
 
-      {/* Sticky Tactile Move Transport Bar (Never clipped by top header on scroll) */}
-      <div className="sticky top-0 z-20 px-2.5 pt-2 pb-1.5 bg-[#262421]/95 backdrop-blur-md">
-        <div className="flex items-center justify-between gap-2 bg-[#302E2B] border border-white/[0.06] rounded-2xl px-3 py-2 shadow-md">
-          <div className="min-w-0 flex-1 flex items-center gap-2 text-xs truncate">
-            <span className="font-mono-num font-bold text-[#F3F1EC] px-2 py-0.5 rounded-lg bg-[#262421]">
+        {/* Tactile Move Transport Bar */}
+        <div className="mt-1.5 flex items-center justify-between gap-2 bg-[#302E2B] border border-white/[0.06] rounded-xl px-2.5 py-1.5 shadow-xs">
+          <div className="min-w-0 flex-1 flex items-center gap-1.5 text-xs truncate">
+            <span className="font-mono-num font-bold text-[#F3F1EC] px-1.5 py-0.5 rounded-md bg-[#262421] text-[11px]">
               {fmtEval(evalNow)}
             </span>
             {cur ? (
@@ -643,9 +701,14 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                 <span className="font-mono-num font-extrabold text-[#F3F1EC]">
                   {moveLabel(cur.moveNumber, cur.color, cur.san)}
                 </span>
-                <span className={`text-xs font-bold ${CLASS_COLOR[cur.classification]}`}>
+                <span className={`text-[11px] font-bold ${CLASS_COLOR[cur.classification]}`}>
                   {CLASS_LABEL[cur.classification]}
                 </span>
+                {cur.loss >= 80 && cur.bestSan && (
+                  <span className="text-[11px] font-mono-num font-bold text-[#A3D96C]">
+                    → {cur.bestSan}
+                  </span>
+                )}
                 {cur.rushed && <Flame className="w-3.5 h-3.5 text-[#F7B731] shrink-0 fill-current" />}
               </div>
             ) : (
@@ -653,12 +716,12 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => navigatePly(-1)}
               aria-label="Əvvələ"
-              className="h-8 w-8 rounded-xl bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#F3F1EC] flex items-center justify-center transition-all active:translate-y-[1px]"
+              className="h-7 w-7 rounded-lg bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#F3F1EC] flex items-center justify-center transition-all active:translate-y-[1px]"
             >
               <SkipBack className="w-3.5 h-3.5" />
             </button>
@@ -666,7 +729,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
               type="button"
               onClick={() => navigatePly(ply - 1)}
               aria-label="Öncəki gediş"
-              className="h-8 w-9 rounded-xl bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#F3F1EC] flex items-center justify-center transition-all active:translate-y-[1px]"
+              className="h-7 w-8 rounded-lg bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#F3F1EC] flex items-center justify-center transition-all active:translate-y-[1px]"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -675,7 +738,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
               onClick={() => navigatePly(ply + 1)}
               disabled={!next}
               aria-label="Növbəti gediş"
-              className="h-8 w-9 rounded-xl bg-[#81B64C] hover:bg-[#8CC255] border-b-2 border-[#5D8A33] text-white disabled:opacity-35 flex items-center justify-center transition-all active:translate-y-[1px]"
+              className="h-7 w-8 rounded-lg bg-[#81B64C] hover:bg-[#8CC255] border-b-2 border-[#5D8A33] text-white disabled:opacity-35 flex items-center justify-center transition-all active:translate-y-[1px]"
             >
               <ChevronRight className="w-4 h-4 stroke-[2.5]" />
             </button>
@@ -683,50 +746,50 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
               type="button"
               onClick={() => navigatePly(moves.length - 1)}
               aria-label="Sona"
-              className="h-8 w-8 rounded-xl bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#F3F1EC] flex items-center justify-center transition-all active:translate-y-[1px]"
+              className="h-7 w-7 rounded-lg bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#F3F1EC] flex items-center justify-center transition-all active:translate-y-[1px]"
             >
               <SkipForward className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
+
+        {/* Clean Segmented Sub-Tab Switcher */}
+        <div className="mt-1.5 p-1 rounded-xl bg-[#302E2B] border border-white/[0.06] grid grid-cols-3">
+          {(
+            [
+              { id: "coach", label: "Məşqçi", Icon: Sparkles, color: "text-[#81B64C]" },
+              { id: "moves", label: "Gedişlər", Icon: ListTree, color: "text-[#58B4EE]" },
+              { id: "summary", label: "Xülasə", Icon: BarChart3, color: "text-[#F7B731]" },
+            ] as const
+          ).map((t) => {
+            const active = subTab === t.id;
+            const Icon = t.Icon;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setSubTab(t.id)}
+                className={`relative h-7 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                  active ? "text-[#F3F1EC]" : "text-[#9E9992] hover:text-[#D1CCC4]"
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="analyze-subtab-pill"
+                    className="absolute inset-0 rounded-lg bg-[#3D3A36] border-b-2 border-[#22201E]"
+                    transition={{ type: "spring", stiffness: 400, damping: 32 }}
+                  />
+                )}
+                <Icon className={`w-3.5 h-3.5 relative z-10 ${active ? t.color : ""}`} />
+                <span className="relative z-10">{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Clean Segmented Sub-Tab Switcher (No Count Clutter) */}
-      <div className="mx-3.5 mt-1.5 mb-2.5 p-1 rounded-2xl bg-[#302E2B] border border-white/[0.06] grid grid-cols-3">
-        {(
-          [
-            { id: "coach", label: "Məşqçi", Icon: Sparkles, color: "text-[#81B64C]" },
-            { id: "moves", label: "Gedişlər", Icon: ListTree, color: "text-[#58B4EE]" },
-            { id: "summary", label: "Xülasə", Icon: BarChart3, color: "text-[#F7B731]" },
-          ] as const
-        ).map((t) => {
-          const active = subTab === t.id;
-          const Icon = t.Icon;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setSubTab(t.id)}
-              className={`relative h-9 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
-                active ? "text-[#F3F1EC]" : "text-[#9E9992] hover:text-[#D1CCC4]"
-              }`}
-            >
-              {active && (
-                <motion.span
-                  layoutId="analyze-subtab-pill"
-                  className="absolute inset-0 rounded-xl bg-[#3D3A36] border-b-2 border-[#22201E]"
-                  transition={{ type: "spring", stiffness: 400, damping: 32 }}
-                />
-              )}
-              <Icon className={`w-4 h-4 relative z-10 ${active ? t.color : ""}`} />
-              <span className="relative z-10">{t.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Sub-Tab Content Area */}
-      <div className="px-3.5">
+      {/* INDEPENDENTLY SCROLLABLE LOWER PANEL: Coach, Moves, or Summary scrolls while board stays pinned in view! */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2.5 no-scrollbar">
         <AnimatePresence mode="wait" initial={false}>
           {subTab === "coach" && (
             <motion.div
@@ -735,42 +798,42 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.14 }}
-              className="space-y-3"
+              className="space-y-2.5 pb-4"
             >
               {!coach ? (
                 <Card>
-                  <div className="flex items-center gap-3 mb-3">
+                  <div className="flex items-center gap-3 mb-2.5">
                     <Spinner className="text-[#81B64C]" />
-                    <span className="text-xs font-bold text-[#D1CCC4]">Məşqçi oyununu nəzərdən keçirir…</span>
+                    <span className="text-xs font-bold text-[#D1CCC4]">Məşqçi əsas səhvlərini hazırlayır…</span>
                   </div>
-                  <div className="space-y-2.5">
+                  <div className="space-y-2">
+                    <Skeleton className="h-14 w-full" />
                     <Skeleton className="h-16 w-full" />
-                    <Skeleton className="h-20 w-full" />
                   </div>
                 </Card>
               ) : (
                 <>
                   {/* Friendly Coach Speech Bubble + Quick Chat */}
-                  <div className="rounded-2xl bg-[#302E2B] border border-white/[0.06] p-4 space-y-3.5 shadow-sm">
-                    <div className="flex items-start gap-3">
-                      <div className="relative h-11 w-11 rounded-2xl bg-[#81B64C] border-b-3 border-[#5D8A33] text-white flex items-center justify-center shrink-0 shadow-sm">
-                        <GraduationCap className="w-6 h-6" />
-                        <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-[#A3D96C] ring-2 ring-[#302E2B]" />
+                  <div className="rounded-2xl bg-[#302E2B] border border-white/[0.06] p-3 space-y-2.5 shadow-sm">
+                    <div className="flex items-start gap-2.5">
+                      <div className="relative h-9 w-9 rounded-xl bg-[#81B64C] border-b-2 border-[#5D8A33] text-white flex items-center justify-center shrink-0 shadow-xs">
+                        <GraduationCap className="w-5 h-5" />
+                        <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-[#A3D96C] ring-2 ring-[#302E2B]" />
                       </div>
-                      <div className="flex-1 rounded-2xl rounded-tl-xs bg-[#3B3834] border border-white/[0.07] p-3.5 text-xs font-medium text-[#F3F1EC]">
+                      <div className="flex-1 rounded-2xl rounded-tl-xs bg-[#3B3834] border border-white/[0.07] p-2.5 text-xs font-medium text-[#F3F1EC]">
                         {renderFormattedMessage(coach.mainLesson.replace(/^Oyunun əsas dərsi:\s*/i, ""))}
                       </div>
                     </div>
 
-                    {/* 3 One-Tap Quick-Question Chips */}
-                    <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-0.5 px-0.5">
+                    {/* Wrapped Quick-Question Chips (All 3 fit inside 390px without horizontal clipping!) */}
+                    <div className="flex flex-wrap gap-1.5">
                       {QUICK_QUESTIONS.map((qText) => (
                         <button
                           key={qText}
                           type="button"
                           disabled={chatLoading}
                           onClick={() => askCoachQuestion(qText)}
-                          className="whitespace-nowrap rounded-xl bg-[#3B3834] hover:bg-[#47433F] border-b-2 border-[#22201E] active:translate-y-[1px] px-3 py-2 text-xs font-bold text-[#F3F1EC] transition-all disabled:opacity-45"
+                          className="rounded-xl bg-[#3B3834] hover:bg-[#47433F] border-b-2 border-[#22201E] active:translate-y-[1px] px-2.5 py-1.5 text-[11px] font-bold text-[#F3F1EC] transition-all disabled:opacity-45"
                         >
                           {qText}
                         </button>
@@ -779,14 +842,14 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
 
                     {/* In-Place Chat Thread */}
                     {(chatMessages.length > 0 || chatLoading) && (
-                      <div className="space-y-2.5 pt-1 max-h-52 overflow-y-auto no-scrollbar">
+                      <div className="space-y-2 pt-0.5">
                         {chatMessages.map((m, idx) => (
                           <div
                             key={idx}
                             className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
                           >
                             <div
-                              className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                              className={`max-w-[92%] rounded-2xl px-3 py-2 text-xs leading-relaxed ${
                                 m.role === "user"
                                   ? "bg-[#81B64C] text-white font-bold rounded-br-xs"
                                   : "bg-[#262421] border border-white/[0.07] text-[#F3F1EC] rounded-bl-xs"
@@ -797,9 +860,9 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                           </div>
                         ))}
                         {chatLoading && (
-                          <div className="rounded-2xl bg-[#262421] border border-white/[0.06] p-3 space-y-2 max-w-[85%]">
-                            <Skeleton className="h-3 w-48" />
-                            <Skeleton className="h-3 w-36" />
+                          <div className="rounded-2xl bg-[#262421] border border-white/[0.06] p-2.5 space-y-1.5 max-w-[85%]">
+                            <Skeleton className="h-3 w-44" />
+                            <Skeleton className="h-3 w-32" />
                           </div>
                         )}
                       </div>
@@ -811,45 +874,47 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                         e.preventDefault();
                         askCoachQuestion(chatInput);
                       }}
-                      className="flex items-center gap-2"
+                      className="flex items-center gap-1.5"
                     >
                       <input
                         value={chatInput}
                         onChange={(e) => setChatInput(e.target.value)}
                         placeholder="Məşqçidən soruş..."
                         disabled={chatLoading}
-                        className="flex-1 h-10 rounded-xl bg-[#262421] border border-white/[0.08] px-3.5 text-xs text-[#F3F1EC] placeholder:text-[#858079] outline-none focus:border-[#81B64C] transition-colors"
+                        className="flex-1 h-9 rounded-xl bg-[#262421] border border-white/[0.08] px-3 text-xs text-[#F3F1EC] placeholder:text-[#858079] outline-none focus:border-[#81B64C] transition-colors"
                       />
                       <button
                         type="submit"
                         disabled={!chatInput.trim() || chatLoading}
                         aria-label="Göndər"
-                        className="h-10 w-10 rounded-xl bg-[#81B64C] hover:bg-[#8CC255] border-b-3 border-[#5D8A33] active:border-b-0 active:translate-y-[2px] text-white flex items-center justify-center transition-all disabled:opacity-40 shrink-0"
+                        className="h-9 w-9 rounded-xl bg-[#81B64C] hover:bg-[#8CC255] border-b-2 border-[#5D8A33] active:translate-y-[1px] text-white flex items-center justify-center transition-all disabled:opacity-40 shrink-0"
                       >
                         <SendHorizontal className="w-4 h-4" />
                       </button>
                     </form>
                   </div>
 
-                  {/* Spacious Critical Moment Cards */}
+                  {/* Critical Moment Cards (Tapping any card immediately updates the pinned board above!) */}
                   {analysis.critical.map((m) => {
                     const ex = coachById.get(momentId(analysis.gameId, m.ply));
                     const isSelected = ply === m.ply;
                     return (
                       <div
                         key={m.ply}
-                        className={`rounded-2xl border p-4 space-y-2.5 transition-all ${
+                        onClick={() => navigatePly(m.ply)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") navigatePly(m.ply);
+                        }}
+                        className={`cursor-pointer rounded-2xl border p-3.5 space-y-2 transition-all active:scale-[0.99] ${
                           isSelected
-                            ? "bg-[#383531] border-[#81B64C]/55 shadow-md"
+                            ? "bg-[#383531] border-[#81B64C]/65 ring-1 ring-[#81B64C]/35 shadow-sm"
                             : "bg-[#302E2B] border-white/[0.06]"
                         }`}
                       >
-                        <button
-                          type="button"
-                          className="w-full flex items-center justify-between gap-2 text-left active:scale-[0.99]"
-                          onClick={() => navigatePly(m.ply)}
-                        >
-                          <span className="font-mono-num text-sm font-extrabold flex items-center gap-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono-num text-xs font-extrabold flex items-center gap-1.5">
                             <span className="text-[#F58273]">{moveLabel(m.moveNumber, m.color, m.san)}</span>
                             <ArrowRight className="w-3.5 h-3.5 text-[#9E9992]" />
                             <span className="text-[#A3D96C]">{m.bestSan}</span>
@@ -865,9 +930,9 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                               {m.loss >= 300 ? "Kobud səhv" : "Səhv"}
                             </Badge>
                           </span>
-                        </button>
+                        </div>
                         {ex && (
-                          <div className="text-xs space-y-1.5 text-[#D1CCC4] leading-relaxed pt-1 border-t border-white/[0.05]">
+                          <div className="text-xs space-y-1 text-[#D1CCC4] leading-relaxed pt-1 border-t border-white/[0.05]">
                             <p>
                               <span className="text-[#F58273] font-bold">Səhv: </span>
                               {ex.whyBad}
@@ -876,12 +941,6 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                               <span className="text-[#A3D96C] font-bold">Daha yaxşı: </span>
                               {ex.whyBest}
                             </p>
-                            {ex.behavior && (
-                              <p>
-                                <span className="text-[#FCD34D] font-bold">Məsləhət: </span>
-                                {ex.behavior}
-                              </p>
-                            )}
                           </div>
                         )}
                       </div>
@@ -899,11 +958,11 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.14 }}
-              className="space-y-3"
+              className="space-y-2.5 pb-4"
             >
-              <Card className="!p-3">
+              <Card className="!p-2.5">
                 <EvalChart moves={moves} current={ply} onSelect={navigatePly} />
-                <div className="flex items-center justify-center gap-4 text-[11px] font-medium text-[#B2ADA6] mt-2">
+                <div className="flex items-center justify-center gap-4 text-[11px] font-medium text-[#B2ADA6] mt-1.5">
                   <span className="flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-full bg-[#F7B731]" /> Tələsik
                   </span>
@@ -916,8 +975,8 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                 </div>
               </Card>
 
-              <Card className="!p-3">
-                <div className="grid grid-cols-[2.4rem_1fr_1fr] gap-x-2 gap-y-1 text-xs font-mono-num">
+              <Card className="!p-2.5">
+                <div className="grid grid-cols-[2.2rem_1fr_1fr] gap-x-1.5 gap-y-1 text-xs font-mono-num">
                   {Array.from({ length: Math.ceil(moves.length / 2) }).map((_, i) => (
                     <MoveRow
                       key={i}
@@ -940,9 +999,9 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.14 }}
-              className="space-y-3"
+              className="space-y-2.5 pb-4"
             >
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-4 gap-1.5">
                 <Stat label="Dəqiqlik" value={<span className="text-[#A3D96C]">{analysis.accuracy}%</span>} />
                 <Stat label="Səhv" value={<span className="text-[#FBBF24]">{mistakes}</span>} />
                 <Stat label="Kobud" value={<span className="text-[#F58273]">{blunders}</span>} />
@@ -956,9 +1015,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                 right={<Badge tone="yellow">{rushed.length}</Badge>}
               >
                 {!analysis.hasClock ? (
-                  <p className="text-xs text-[#B2ADA6]">
-                    Bu oyunda saat məlumatı yoxdur.
-                  </p>
+                  <p className="text-xs text-[#B2ADA6]">Bu oyunda saat məlumatı yoxdur.</p>
                 ) : rushed.length === 0 ? (
                   <p className="text-xs text-[#A3D96C] font-semibold flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 shrink-0 text-[#81B64C]" />
@@ -971,7 +1028,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                         <button
                           type="button"
                           onClick={() => navigatePly(m.ply)}
-                          className="w-full rounded-xl bg-[#262421] border border-[#F7B731]/25 p-3 text-left transition-all active:scale-[0.99]"
+                          className="w-full rounded-xl bg-[#262421] border border-[#F7B731]/25 p-2.5 text-left transition-all active:scale-[0.99]"
                         >
                           <div className="flex items-center justify-between text-xs">
                             <span className="font-bold font-mono-num text-[#F3F1EC]">
@@ -982,7 +1039,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                               {fmtSec(m.timeSpent)}
                             </Badge>
                           </div>
-                          <div className="flex items-center gap-4 mt-1.5 text-[11px] text-[#B2ADA6] font-mono-num">
+                          <div className="flex items-center gap-4 mt-1 text-[11px] text-[#B2ADA6] font-mono-num">
                             <span className="flex items-center gap-1">
                               <Clock className="w-3 h-3 text-[#9E9992]" />
                               Saat: {fmtClock(m.clockAfter)}
@@ -1032,7 +1089,6 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                 </div>
               </Card>
 
-              {/* Clean External Link Only */}
               <div className="flex justify-end px-1">
                 <a
                   href={game.url}
@@ -1070,7 +1126,7 @@ function MoveRow({
       <button
         type="button"
         onClick={() => onSelect(m.ply)}
-        className={`text-left rounded-lg px-2.5 py-1.5 flex items-center justify-between transition-colors ${
+        className={`text-left rounded-lg px-2 py-1 flex items-center justify-between transition-colors ${
           ply === m.ply ? "bg-[#81B64C]/25 ring-1 ring-[#81B64C]/50" : "hover:bg-white/[0.05]"
         } ${CLASS_COLOR[m.classification]}`}
       >
@@ -1098,7 +1154,7 @@ function MoveRow({
     );
   return (
     <>
-      <span className="text-[#858079] py-1.5 font-semibold">{n}.</span>
+      <span className="text-[#858079] py-1 font-semibold">{n}.</span>
       {cell(w)}
       {cell(b)}
     </>
@@ -1138,21 +1194,21 @@ function DeviationCard({ analysis, onJump }: { analysis: GameAnalysis; onJump: (
         </p>
       </button>
       {d.alternatives.length > 0 && (
-        <div className="mt-2.5">
+        <div className="mt-2">
           <p className="text-[11px] text-[#B2ADA6] mb-1.5">
-            {d.byUser ? "Ustadların seçdiyi davamlar:" : "Bu mövqedə əsas gedişlər:"}
+            {d.byUser ? "Ustadların seçdiyi davamlar (uğur faizi):" : "Bu mövqedə əsas gedişlər:"}
           </p>
           <div className="flex flex-wrap gap-1.5">
             {d.alternatives.map((a) => (
               <Badge key={a.san} tone="green" className="font-mono-num">
-                {a.san} · {a.scoreForMover}%
+                {a.san} · {a.scoreForMover}% uğur
               </Badge>
             ))}
           </div>
         </div>
       )}
       {d.engineSuggestion && (
-        <p className="text-xs mt-2.5 text-[#D1CCC4] flex items-center gap-1.5">
+        <p className="text-xs mt-2 text-[#D1CCC4] flex items-center gap-1.5">
           <Cpu className="w-3.5 h-3.5 text-[#81B64C]" />
           <span>
             Tövsiyə olunan gediş: <b className="text-[#A3D96C] font-mono-num">{d.engineSuggestion}</b>
