@@ -30,8 +30,8 @@ interface Props {
 
 function squareCoords(sq: string, orientation: "white" | "black"): { leftPct: number; topPct: number } | null {
   if (!sq || sq.length !== 2) return null;
-  const file = sq.charCodeAt(0) - 97; // a=0..h=7
-  const rank = parseInt(sq[1], 10) - 1; // 1=0..8=7
+  const file = sq.charCodeAt(0) - 97;
+  const rank = parseInt(sq[1], 10) - 1;
   if (file < 0 || file > 7 || rank < 0 || rank > 7) return null;
   const col = orientation === "white" ? file : 7 - file;
   const row = orientation === "white" ? 7 - rank : rank;
@@ -101,15 +101,15 @@ export default function Board({
 
   const squareStyles: Record<string, CSSProperties> = { ...highlights };
 
-  // 1. Soft translucent last-move highlight
+  // 1. Chess.com warm golden-yellow last-move highlight
   if (lastMove) {
     squareStyles[lastMove.from] = {
       ...squareStyles[lastMove.from],
-      backgroundColor: "rgba(107, 158, 120, 0.28)",
+      backgroundColor: "rgba(245, 246, 130, 0.45)",
     };
     squareStyles[lastMove.to] = {
       ...squareStyles[lastMove.to],
-      backgroundColor: "rgba(107, 158, 120, 0.34)",
+      backgroundColor: "rgba(245, 246, 130, 0.55)",
     };
   }
 
@@ -118,7 +118,7 @@ export default function Board({
     squareStyles[kingInCheckSquare] = {
       ...squareStyles[kingInCheckSquare],
       background:
-        "radial-gradient(circle, rgba(229, 72, 77, 0.78) 0%, rgba(229, 72, 77, 0.38) 50%, transparent 74%)",
+        "radial-gradient(circle, rgba(235, 64, 52, 0.82) 0%, rgba(235, 64, 52, 0.40) 50%, transparent 74%)",
     };
   }
 
@@ -126,7 +126,7 @@ export default function Board({
   if (selected) {
     squareStyles[selected] = {
       ...squareStyles[selected],
-      backgroundColor: "rgba(107, 158, 120, 0.46)",
+      backgroundColor: "rgba(245, 246, 130, 0.62)",
     };
   }
 
@@ -136,17 +136,17 @@ export default function Board({
     squareStyles[m.to] = {
       ...squareStyles[m.to],
       background: isCapture
-        ? "radial-gradient(circle, transparent 57%, rgba(15, 18, 22, 0.32) 60%, rgba(15, 18, 22, 0.32) 76%, transparent 79%)"
-        : "radial-gradient(circle, rgba(15, 18, 22, 0.28) 19%, transparent 21%)",
+        ? "radial-gradient(circle, transparent 57%, rgba(0, 0, 0, 0.24) 60%, rgba(0, 0, 0, 0.24) 76%, transparent 79%)"
+        : "radial-gradient(circle, rgba(0, 0, 0, 0.22) 19%, transparent 21%)",
     };
   }
 
-  // 5. Puzzle square highlight
+  // 5. Puzzle square feedback highlight
   if (feedback) {
     squareStyles[feedback.square] = {
       ...squareStyles[feedback.square],
       backgroundColor:
-        feedback.type === "correct" ? "rgba(107, 158, 120, 0.52)" : "rgba(217, 92, 92, 0.50)",
+        feedback.type === "correct" ? "rgba(129, 182, 76, 0.65)" : "rgba(224, 90, 71, 0.60)",
     };
   }
 
@@ -156,7 +156,7 @@ export default function Board({
     <motion.div
       animate={feedback?.type === "wrong" ? { x: [0, -7, 7, -4, 4, 0] } : { x: 0 }}
       transition={{ duration: 0.32, ease: "easeInOut" }}
-      className="relative w-full aspect-square rounded-lg overflow-hidden ring-1 ring-white/[0.08] shadow-md shadow-black/40 touch-none select-none"
+      className="relative w-full aspect-square rounded-xl overflow-hidden shadow-lg shadow-black/45 touch-none select-none"
       style={{ touchAction: "none" }}
     >
       <Chessboard
@@ -167,13 +167,13 @@ export default function Board({
           allowDragging: !!onMove,
           allowDrawingArrows: false,
           animationDurationInMs: 230,
-          darkSquareStyle: { backgroundColor: "#586D5E" },
-          lightSquareStyle: { backgroundColor: "#DFDDD2" },
+          darkSquareStyle: { backgroundColor: "#739552" },
+          lightSquareStyle: { backgroundColor: "#EBECD0" },
           squareStyles,
           arrows: arrows.slice(0, 1).map((a) => ({
             startSquare: a.from,
             endSquare: a.to,
-            color: a.color ?? "rgba(107, 158, 120, 0.85)",
+            color: a.color ?? "rgba(129, 182, 76, 0.88)",
           })),
           canDragPiece: ({ piece }) => {
             if (!onMove || !game) return false;
@@ -221,16 +221,16 @@ export default function Board({
               left: `${badgePos.leftPct + 8.5}%`,
               top: `${Math.max(1, badgePos.topPct - 1.5)}%`,
             }}
-            className={`pointer-events-none absolute z-20 h-5 w-5 rounded-full flex items-center justify-center shadow-md ${
+            className={`pointer-events-none absolute z-20 h-6 w-6 rounded-full flex items-center justify-center shadow-md ${
               feedback.type === "correct"
-                ? "bg-[#6B9E78] text-[#0D0E11] ring-2 ring-[#0D0E11]"
-                : "bg-[#D95C5C] text-white ring-2 ring-[#0D0E11]"
+                ? "bg-[#81B64C] text-white ring-2 ring-[#262421]"
+                : "bg-[#E05A47] text-white ring-2 ring-[#262421]"
             }`}
           >
             {feedback.type === "correct" ? (
-              <Check className="w-3 h-3 stroke-[3]" />
+              <Check className="w-3.5 h-3.5 stroke-[3]" />
             ) : (
-              <X className="w-3 h-3 stroke-[3]" />
+              <X className="w-3.5 h-3.5 stroke-[3]" />
             )}
           </motion.div>
         )}

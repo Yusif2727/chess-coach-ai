@@ -22,7 +22,7 @@ export default function EvalChart({ moves, current, onSelect }: Props) {
   return (
     <svg
       viewBox={`0 0 ${W} ${H}`}
-      className="w-full h-14 rounded-lg bg-[#0D0E11] border border-white/[0.08] cursor-pointer shrink-0"
+      className="w-full h-16 rounded-xl bg-[#262421] border border-white/[0.06] cursor-pointer shrink-0"
       preserveAspectRatio="none"
       onClick={(e) => {
         const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
@@ -30,21 +30,21 @@ export default function EvalChart({ moves, current, onSelect }: Props) {
         onSelect(Math.max(0, Math.min(n - 1, Math.round(ratio * (n - 1)))));
       }}
     >
-      <rect x="0" y="0" width={W} height={H / 2} fill="#181B22" />
-      <polygon points={area} fill="#D5D8E0" opacity="0.82" />
-      <line x1="0" x2={W} y1={H / 2} y2={H / 2} stroke="rgba(255,255,255,0.14)" strokeWidth="0.6" />
+      <rect x="0" y="0" width={W} height={H / 2} fill="#1E1C1A" />
+      <polygon points={area} fill="#EBECD0" opacity="0.88" />
+      <line x1="0" x2={W} y1={H / 2} y2={H / 2} stroke="rgba(255,255,255,0.16)" strokeWidth="0.6" />
       {moves.map((m, i) =>
         m.rushed || m.classification === "blunder" || m.classification === "mistake" ? (
           <circle
             key={i}
             cx={x(i)}
             cy={y(m.evalAfter)}
-            r={2.5}
-            fill={m.rushed ? "#9B7EDE" : m.classification === "blunder" ? "#D95C5C" : "#D4944A"}
+            r={2.8}
+            fill={m.rushed ? "#F7B731" : m.classification === "blunder" ? "#E05A47" : "#F59E0B"}
           />
         ) : null,
       )}
-      {current >= 0 && <line x1={x(current)} x2={x(current)} y1="0" y2={H} stroke="#6B9E78" strokeWidth="1.4" />}
+      {current >= 0 && <line x1={x(current)} x2={x(current)} y1="0" y2={H} stroke="#81B64C" strokeWidth="1.6" />}
     </svg>
   );
 }

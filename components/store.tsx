@@ -1,7 +1,8 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import type { CoachResponse, GameAnalysis, GameSummary, Puzzle } from "@/lib/types";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { fetchAllGames } from "@/lib/fetchGames";
 import { KEYS, load, save } from "@/lib/storage";
+import type { CoachResponse, GameAnalysis, GameSummary, Puzzle } from "@/lib/types";
 
 export interface Usernames {
   chesscom: string;
@@ -17,6 +18,12 @@ interface Store {
   hydrated: boolean;
   usernames: Usernames;
   setUsernames: (u: Usernames) => void;
+  switchAccount: (u: Usernames) => Promise<GameSummary[]>;
+  refreshGames: (u?: Usernames) => Promise<GameSummary[]>;
+  loadingGames: boolean;
+  accountErrors: string[];
+  clearAccountErrors: () => void;
+  accountVersion: number;
   games: GameSummary[];
   setGames: (g: GameSummary[]) => void;
   current: StoredAnalysis | null;
@@ -38,16 +45,38 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [current, setCurrentState] = useState<StoredAnalysis | null>(null);
   const [cache, setCache] = useState<Record<string, StoredAnalysis>>({});
   const [puzzles, setPuzzles] = useState<Puzzle[]>([]);
+  const [loadingGames, setLoadingGames] = useState(false);
+  const [accountErrors, setAccountErrors] = useState<string[]>([]);
+  const [accountVersion, setAccountVersion] = useState(0);
+  const fetchIdRef = useRef(0);
 
   useEffect(() => {
-    setUsernamesState(load(KEYS.usernames, { chesscom: "", lichess: "" }));
-    setGamesState(load(KEYS.games, []));
+    const savedNames = load(KEYS.usernames, { chesscom: "", lichess: "" });
+    const savedGames = load<GameSummary[]>(KEYS.games, []);
+    setUsernamesState(savedNames);
+    setGamesState(savedGames);
     const c = load<Record<string, StoredAnalysis>>(KEYS.analyses, {});
     setCache(c);
     const latest = Object.values(c).sort((a, b) => b.analysis.analyzedAt - a.analysis.analyzedAt)[0];
     if (latest) setCurrentState(latest);
     setPuzzles(load(KEYS.puzzles, []));
     setHydrated(true);
+
+    // If usernames exist on load but games list is empty, automatically fetch fresh games
+    if ((savedNames.chesscom || savedNames.lichess) && savedGames.length === 0) {
+      const reqId = ++fetchIdRef.current;
+      setLoadingGames(true);
+      fetchAllGames(savedNames)
+        .then(({ games: list, errors }) => {
+          if (reqId !== fetchIdRef.current) return;
+          setGamesState(list);
+          save(KEYS.games, list);
+          if (errors.length) setAccountErrors(errors);
+        })
+        .finally(() => {
+          if (reqId === fetchIdRef.current) setLoadingGames(false);
+        });
+    }
   }, []);
 
   const setUsernames = useCallback((u: Usernames) => {
@@ -65,7 +94,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!a) return;
     setCache((prev) => {
       const next = { ...prev, [a.analysis.gameId]: a };
-      // keep only the 8 most recent analyses to stay within localStorage limits
       const keep = Object.values(next)
         .sort((x, y) => y.analysis.analyzedAt - x.analysis.analyzedAt)
         .slice(0, 8);
@@ -73,6 +101,72 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       save(KEYS.analyses, trimmed);
       return trimmed;
     });
+  }, []);
+
+  const refreshGames = useCallback(
+    async (targetNames?: Usernames): Promise<GameSummary[]> => {
+      const n = targetNames ?? usernames;
+      if (!n.chesscom && !n.lichess) {
+        setGamesState([]);
+        save(KEYS.games, []);
+        return [];
+      }
+      const reqId = ++fetchIdRef.current;
+      setLoadingGames(true);
+      setAccountErrors([]);
+      try {
+        const { games: list, errors } = await fetchAllGames(n);
+        if (reqId !== fetchIdRef.current) return list;
+        setGamesState(list);
+        save(KEYS.games, list);
+        if (errors.length > 0) {
+          setAccountErrors(errors);
+        } else if (list.length === 0) {
+          setAccountErrors(["Bu hesabda son oyun tapılmadı"]);
+        }
+        return list;
+      } finally {
+        if (reqId === fetchIdRef.current) {
+          setLoadingGames(false);
+        }
+      }
+    },
+    [usernames],
+  );
+
+  const switchAccount = useCallback(
+    async (rawNames: Usernames): Promise<GameSummary[]> => {
+      const clean: Usernames = {
+        chesscom: rawNames.chesscom.trim(),
+        lichess: rawNames.lichess.trim(),
+      };
+
+      // 1. Immediately clear all cached and in-memory state for the previous account
+      setGamesState([]);
+      save(KEYS.games, []);
+      setCurrentState(null);
+      setCache({});
+      save(KEYS.analyses, {});
+      setPuzzles([]);
+      save(KEYS.puzzles, []);
+      setAccountErrors([]);
+      setAccountVersion((v) => v + 1);
+
+      // 2. Persist new usernames
+      setUsernamesState(clean);
+      save(KEYS.usernames, clean);
+
+      // 3. Immediately fetch fresh games for the new account(s)
+      if (!clean.chesscom && !clean.lichess) {
+        return [];
+      }
+      return await refreshGames(clean);
+    },
+    [refreshGames],
+  );
+
+  const clearAccountErrors = useCallback(() => {
+    setAccountErrors([]);
   }, []);
 
   const getCached = useCallback((id: string) => cache[id], [cache]);
@@ -111,6 +205,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       hydrated,
       usernames,
       setUsernames,
+      switchAccount,
+      refreshGames,
+      loadingGames,
+      accountErrors,
+      clearAccountErrors,
+      accountVersion,
       games,
       setGames,
       current,
@@ -122,7 +222,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       removePuzzle,
       attachExplanations,
     }),
-    [hydrated, usernames, setUsernames, games, setGames, current, setCurrent, getCached, puzzles, addPuzzles, updatePuzzle, removePuzzle, attachExplanations],
+    [
+      hydrated,
+      usernames,
+      setUsernames,
+      switchAccount,
+      refreshGames,
+      loadingGames,
+      accountErrors,
+      clearAccountErrors,
+      accountVersion,
+      games,
+      setGames,
+      current,
+      setCurrent,
+      getCached,
+      puzzles,
+      addPuzzles,
+      updatePuzzle,
+      removePuzzle,
+      attachExplanations,
+    ],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

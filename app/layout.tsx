@@ -16,9 +16,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Şahmat Məşqçisi AI",
+  title: "Şahmat Məşqçisi",
   description: "Oyun sonrası şahmat analizi, tələsik səhv detektoru, açılış məsləhətçisi və AI məşqçi.",
-  applicationName: "Şahmat Məşqçisi AI",
+  applicationName: "Şahmat Məşqçisi",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
@@ -35,7 +35,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0D0E11",
+  themeColor: "#262421",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -46,7 +46,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="az" className={`dark ${inter.variable} ${jetbrainsMono.variable}`}>
-      <body className="bg-[#0D0E11] text-[#ECEEF2] antialiased h-dvh overflow-hidden">{children}</body>
+      <body className="bg-[#262421] text-[#F3F1EC] antialiased h-dvh overflow-hidden">{children}</body>
     </html>
   );
 }

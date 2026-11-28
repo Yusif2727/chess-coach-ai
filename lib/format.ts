@@ -16,12 +16,12 @@ export const CLASS_LABEL: Record<Classification, string> = {
 };
 
 export const CLASS_COLOR: Record<Classification, string> = {
-  book: "text-[#82B1D4]",
-  best: "text-[#86B893]",
-  good: "text-[#A7C7B0]",
-  inaccuracy: "text-[#DFC16D]",
-  mistake: "text-[#E2A862]",
-  blunder: "text-[#E57373]",
+  book: "text-[#58B4EE]",
+  best: "text-[#95C95F]",
+  good: "text-[#B5D692]",
+  inaccuracy: "text-[#F7B731]",
+  mistake: "text-[#F59E0B]",
+  blunder: "text-[#F26D5B]",
 };
 
 export const OUTCOME_LABEL: Record<Outcome, string> = {

@@ -4,19 +4,16 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
-  Clock,
   Eye,
-  MapPin,
+  Flame,
+  GraduationCap,
   RotateCcw,
-  Sparkles,
-  Target,
-  Timer,
   Trash2,
   XCircle,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { requestCoach } from "@/lib/coachClient";
-import { COLOR_LABEL, PHASE_LABEL, fmtClock, fmtSec, moveLabel } from "@/lib/format";
+import { COLOR_LABEL, moveLabel } from "@/lib/format";
 import { playChessSound } from "@/lib/sound";
 import type { Puzzle } from "@/lib/types";
 import Board, { type BoardFeedback } from "./Board";
@@ -49,20 +46,22 @@ export default function TrainTab({ goAnalyze }: { goAnalyze: () => void }) {
   }, [puzzles, activeId]);
 
   const solved = puzzles.filter((p) => p.status === "solved").length;
-  const failed = puzzles.filter((p) => p.status === "failed").length;
 
   if (!puzzles.length) {
     return (
-      <div className="flex-1 min-h-0 flex items-center justify-center p-4">
-        <Card title="Səhvini Özün Tap" icon={<Target className="w-4 h-4" />} className="w-full">
-          <p className="text-xs text-[#8E95A2] mb-3 leading-relaxed">
-            Hələ tapşırıq yoxdur. Oyununu analiz etdikdə kobud səhvlərin və tələsik gedişlərin avtomatik olaraq burada
-            interaktiv tapşırığa çevriləcək.
+      <div className="flex-1 min-h-0 flex items-center justify-center p-5">
+        <div className="w-full max-w-sm rounded-3xl bg-[#302E2B] border border-white/[0.06] p-6 text-center shadow-lg">
+          <div className="h-14 w-14 rounded-2xl bg-[#F7B731]/20 border border-[#F7B731]/35 text-[#F7B731] flex items-center justify-center mx-auto mb-3.5">
+            <Flame className="w-7 h-7 fill-current" />
+          </div>
+          <h2 className="text-base font-extrabold text-[#F3F1EC]">Səhvlərindən Öyrən</h2>
+          <p className="text-xs text-[#B2ADA6] mt-1.5 mb-5 leading-relaxed">
+            Oyununu analiz etdikdə etdiyin səhvlər və tələsik gedişlər burada interaktiv məşqə çevriləcək.
           </p>
           <Button className="w-full" onClick={goAnalyze}>
-            Oyunu analiz et
+            Məşqə başla
           </Button>
-        </Card>
+        </div>
       </div>
     );
   }
@@ -75,56 +74,46 @@ export default function TrainTab({ goAnalyze }: { goAnalyze: () => void }) {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Compact Header Strip: Stats + Pill Filters */}
-      <div className="shrink-0 px-3 pt-2 pb-2 border-b border-white/[0.06] bg-[#111318] space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
-            {(
-              [
-                ["new", "Həll olunmamış"],
-                ["all", "Hamısı"],
-                ["rushed", "Tələsik"],
-                ["blunder", "Kobud səhv"],
-              ] as [Filter, string][]
-            ).map(([k, l]) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => {
-                  setFilter(k);
-                  setActiveId(null);
-                }}
-                className={`h-7 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium flex items-center gap-1 transition-all active:scale-[0.98] ${
-                  filter === k
-                    ? "bg-[#6B9E78] text-[#0D0E11] font-semibold"
-                    : "bg-[#15171C] text-[#8E95A2] border border-white/[0.06]"
-                }`}
-              >
-                {k === "rushed" && <Timer className="w-3 h-3" />}
-                {k === "blunder" && <AlertTriangle className="w-3 h-3" />}
-                <span>{l}</span>
-              </button>
-            ))}
-          </div>
+      {/* Compact Header Strip: Pill Filters + Solved Counter */}
+      <div className="shrink-0 px-3.5 py-2.5 border-b border-white/[0.06] bg-[#302E2B]/60 flex items-center justify-between gap-2">
+        <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+          {(
+            [
+              ["new", "Yeni"],
+              ["all", "Hamısı"],
+              ["rushed", "Tələsik"],
+              ["blunder", "Kobud səhv"],
+            ] as [Filter, string][]
+          ).map(([k, l]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => {
+                setFilter(k);
+                setActiveId(null);
+              }}
+              className={`h-8 whitespace-nowrap rounded-xl px-3 text-xs font-bold flex items-center gap-1.5 transition-all ${
+                filter === k
+                  ? "bg-[#81B64C] text-white border-b-2 border-[#5D8A33]"
+                  : "bg-[#302E2B] text-[#B2ADA6] border border-white/[0.06]"
+              }`}
+            >
+              {k === "rushed" && <Flame className="w-3.5 h-3.5 text-[#F7B731] fill-current" />}
+              {k === "blunder" && <AlertTriangle className="w-3.5 h-3.5 text-[#E05A47]" />}
+              <span>{l}</span>
+            </button>
+          ))}
+        </div>
 
-          <div className="flex items-center gap-2 text-[11px] font-mono-num shrink-0 bg-[#15171C] border border-white/[0.06] rounded-lg px-2 py-1">
-            <span className="text-[#A0A6B2]" title="Cəmi">
-              {puzzles.length}
-            </span>
-            <span className="text-white/[0.15]">/</span>
-            <span className="text-[#86B893]" title="Həll edildi">
-              {solved}
-            </span>
-            <span className="text-white/[0.15]">/</span>
-            <span className="text-[#E57373]" title="Uğursuz">
-              {failed}
-            </span>
-          </div>
+        <div className="flex items-center gap-1.5 text-xs font-extrabold font-mono-num shrink-0 bg-[#302E2B] border border-white/[0.06] rounded-xl px-2.5 py-1.5">
+          <CheckCircle2 className="w-3.5 h-3.5 text-[#81B64C]" />
+          <span className="text-[#A3D96C]">{solved}</span>
+          <span className="text-[#858079]">/ {puzzles.length}</span>
         </div>
       </div>
 
       {/* Scrollable In-Place Puzzle Workspace */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2.5 no-scrollbar">
+      <div className="flex-1 min-h-0 overflow-y-auto px-2.5 py-2.5 pb-6 no-scrollbar">
         {active ? (
           <PuzzleView
             key={active.id}
@@ -136,12 +125,14 @@ export default function TrainTab({ goAnalyze }: { goAnalyze: () => void }) {
             total={list.length}
           />
         ) : (
-          <Card>
-            <div className="flex flex-col items-center justify-center py-6 text-center">
-              <CheckCircle2 className="w-6 h-6 text-[#86B893] mb-2" />
-              <p className="text-xs text-[#A0A6B2]">Bu filtrdə tapşırıq qalmayıb!</p>
-            </div>
-          </Card>
+          <div className="p-4">
+            <Card>
+              <div className="flex flex-col items-center justify-center py-8 text-center">
+                <CheckCircle2 className="w-8 h-8 text-[#81B64C] mb-2.5" />
+                <p className="text-sm font-bold text-[#F3F1EC]">Bu bölmədə bütün tapşırıqlar həll olunub!</p>
+              </div>
+            </Card>
+          </div>
         )}
       </div>
     </div>
@@ -243,7 +234,6 @@ function PuzzleView({
       return true;
     }
 
-    // Wrong move: glide to target square, shake with red badge, then smoothly glide back
     playChessSound("wrong");
     setFen(c.fen());
     setLastMove({ from, to });
@@ -253,7 +243,7 @@ function PuzzleView({
     setWrongs(w);
     onUpdate({ attempts: puzzle.attempts + 1 });
     if (m.san === puzzle.playedSan) {
-      setMsg(`${m.san} — bu, oyunda etdiyin səhvdir! Yenidən düşün.`);
+      setMsg(`${m.san} — bu, oyunda etdiyin səhvdir! Başqa gediş axtar.`);
     } else {
       setMsg(`${m.san} ən yaxşı gediş deyil. ${w >= 3 ? "" : "Yenidən cəhd et."}`);
     }
@@ -291,62 +281,38 @@ function PuzzleView({
   };
 
   const arrows =
-    state === "revealed" && best ? [{ from: best.from, to: best.to, color: "rgba(107, 158, 120, 0.88)" }] : [];
+    state === "revealed" && best ? [{ from: best.from, to: best.to, color: "rgba(129, 182, 76, 0.88)" }] : [];
 
   return (
-    <div className="space-y-2.5">
-      {/* Compact Puzzle Header */}
-      <Card className="!p-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-[11px] text-[#7D8492] font-mono-num">
-              Tapşırıq {index}/{total} · <span className="font-sans">vs {puzzle.opponent}</span>
+    <div className="space-y-3">
+      {/* Clean Puzzle Prompt Banner */}
+      <div className="mx-1 rounded-2xl bg-[#302E2B] border border-white/[0.06] px-3.5 py-2.5 flex items-center justify-between gap-2">
+        <div className="min-w-0 flex items-center gap-2.5">
+          <ColorDot color={puzzle.color} />
+          <div>
+            <div className="text-xs font-extrabold text-[#F3F1EC]">
+              {COLOR_LABEL[puzzle.color]} oynayır — ən güclü gedişi tap
             </div>
-            <div className="text-xs font-semibold text-[#ECEEF2] flex items-center gap-1.5 mt-0.5">
-              <ColorDot color={puzzle.color} />
-              <span>{COLOR_LABEL[puzzle.color]} oynayır — ən yaxşı gedişi tap</span>
+            <div className="text-[11px] text-[#9E9992]">
+              Tapşırıq {index}/{total} · vs {puzzle.opponent}
             </div>
           </div>
-          <div className="flex items-center gap-1 shrink-0">
-            {puzzle.rushed && (
-              <Badge tone="violet">
-                <Timer className="w-3 h-3" />
-                <span>Tələsik</span>
-              </Badge>
-            )}
-            <Badge tone={puzzle.loss >= 300 ? "red" : "orange"}>
-              {puzzle.loss >= 300 ? "Kobud səhv" : "Səhv"}
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {puzzle.rushed && (
+            <Badge tone="yellow">
+              <Flame className="w-3 h-3 text-[#F7B731] fill-current" />
+              <span>Tələsik</span>
             </Badge>
-          </div>
+          )}
+          <Badge tone={puzzle.loss >= 300 ? "red" : "orange"}>
+            {puzzle.loss >= 300 ? "Kobud səhv" : "Səhv"}
+          </Badge>
         </div>
+      </div>
 
-        <div className="flex items-center justify-between gap-2 mt-2 pt-2 border-t border-white/[0.06] text-[11px] text-[#8E95A2]">
-          <span className="truncate">
-            Oyunda:{" "}
-            <b className="text-[#E57373] font-mono-num">
-              {moveLabel(puzzle.moveNumber, puzzle.color, reveal ? puzzle.playedSan : "???")}
-            </b>{" "}
-            <span className="font-mono-num">(-{(puzzle.loss / 100).toFixed(1)})</span>
-          </span>
-          <span className="flex items-center gap-2.5 shrink-0 font-mono-num">
-            <span className="inline-flex items-center gap-1 font-sans">
-              <MapPin className="w-3 h-3 text-[#7D8492]" />
-              {PHASE_LABEL[puzzle.phase]}
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <Timer className="w-3 h-3 text-[#7D8492]" />
-              {fmtSec(puzzle.timeSpent)}
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <Clock className="w-3 h-3 text-[#7D8492]" />
-              {fmtClock(puzzle.clockAfter)}
-            </span>
-          </span>
-        </div>
-      </Card>
-
-      {/* Constrained Interactive Board */}
-      <div className="max-w-[270px] sm:max-w-[300px] mx-auto">
+      {/* Full-Width Hero Interactive Board */}
+      <div className="w-full">
         <Board
           fen={fen}
           orientation={puzzle.color === "w" ? "white" : "black"}
@@ -359,89 +325,91 @@ function PuzzleView({
       </div>
 
       {/* Status Messages */}
-      {msg && (
-        <div className="rounded-lg bg-[#D95C5C]/12 border border-[#D95C5C]/25 px-3 py-2 text-xs text-[#E57373] flex items-center justify-center gap-1.5">
-          <XCircle className="w-3.5 h-3.5 shrink-0" />
-          <span>{msg}</span>
-        </div>
-      )}
-      {state === "solved" && (
-        <div className="rounded-lg bg-[#6B9E78]/15 border border-[#6B9E78]/30 px-3 py-2 text-xs text-[#86B893] font-semibold flex items-center justify-center gap-1.5">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>
-            Əla! <span className="font-mono-num">{puzzle.bestSan}</span> ən yaxşı gediş idi.
-          </span>
-        </div>
-      )}
-      {state === "revealed" && (
-        <div className="rounded-lg bg-[#C9A84C]/12 border border-[#C9A84C]/25 px-3 py-2 text-xs text-[#DFC16D] font-semibold text-center">
-          Düzgün cavab: <span className="font-mono-num">{puzzle.bestSan}</span>
-        </div>
-      )}
+      <div className="px-1 space-y-3">
+        {msg && (
+          <div className="rounded-2xl bg-[#E05A47]/18 border border-[#E05A47]/30 px-3.5 py-2.5 text-xs font-bold text-[#F58273] flex items-center justify-center gap-2">
+            <XCircle className="w-4 h-4 shrink-0" />
+            <span>{msg}</span>
+          </div>
+        )}
+        {state === "solved" && (
+          <div className="rounded-2xl bg-[#81B64C]/20 border border-[#81B64C]/40 px-3.5 py-2.5 text-xs text-[#A3D96C] font-extrabold flex items-center justify-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-[#81B64C]" />
+            <span>
+              Əla tapdın! <span className="font-mono-num">{puzzle.bestSan}</span> ən güclü gediş idi.
+            </span>
+          </div>
+        )}
+        {state === "revealed" && (
+          <div className="rounded-2xl bg-[#F7B731]/18 border border-[#F7B731]/30 px-3.5 py-2.5 text-xs text-[#FCD34D] font-extrabold text-center">
+            Düzgün gediş: <span className="font-mono-num">{puzzle.bestSan}</span> (oyunda{" "}
+            <span className="font-mono-num text-[#F58273]">{puzzle.playedSan}</span> oynamışdın)
+          </div>
+        )}
 
-      {/* Action Buttons & Coach Explanation */}
-      {state === "playing" ? (
-        <div className="grid grid-cols-2 gap-2">
-          <Button variant="secondary" onClick={giveUp}>
-            <Eye className="w-3.5 h-3.5" />
-            <span>Cavabı göstər</span>
-          </Button>
-          <Button variant="ghost" onClick={onNext}>
-            <span>Keç</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Button>
-        </div>
-      ) : (
-        <div className="space-y-2.5">
-          <div className="grid grid-cols-3 gap-2">
-            <Button variant="secondary" onClick={retry}>
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Təkrar</span>
+        {/* Action Buttons & Coach Speech Bubble Explanation */}
+        {state === "playing" ? (
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button variant="secondary" onClick={giveUp}>
+              <Eye className="w-4 h-4 text-[#58B4EE]" />
+              <span>Cavabı göstər</span>
             </Button>
-            <Button variant="danger" onClick={onRemove}>
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Sil</span>
-            </Button>
-            <Button onClick={onNext}>
-              <span>Növbəti</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+            <Button variant="ghost" onClick={onNext}>
+              <span>Keç</span>
+              <ArrowRight className="w-4 h-4" />
             </Button>
           </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              <Button variant="secondary" onClick={retry}>
+                <RotateCcw className="w-4 h-4" />
+                <span>Təkrar</span>
+              </Button>
+              <Button variant="danger" onClick={onRemove}>
+                <Trash2 className="w-4 h-4" />
+                <span>Sil</span>
+              </Button>
+              <Button onClick={onNext}>
+                <span>Növbəti</span>
+                <ArrowRight className="w-4 h-4" />
+              </Button>
+            </div>
 
-          <Card title="Məşqçinin izahı" icon={<Sparkles className="w-4 h-4" />}>
-            {puzzle.explanation ? (
-              <div className="text-xs space-y-1.5 text-[#C5C9D3] leading-relaxed">
-                <p>
-                  <span className="text-[#E57373] font-medium">
-                    Niyə <span className="font-mono-num">{puzzle.playedSan}</span> pis idi:{" "}
-                  </span>
-                  {puzzle.explanation.whyBad}
-                </p>
-                <p>
-                  <span className="text-[#86B893] font-medium">
-                    Niyə <span className="font-mono-num">{puzzle.bestSan}</span>:{" "}
-                  </span>
-                  {puzzle.explanation.whyBest}
-                </p>
-                {puzzle.explanation.behavior && (
-                  <p>
-                    <span className="text-[#B399E8] font-medium">Davranış: </span>
-                    {puzzle.explanation.behavior}
-                  </p>
+            {/* Coach Speech Bubble Explanation */}
+            <div className="rounded-2xl bg-[#302E2B] border border-white/[0.06] p-4 flex items-start gap-3">
+              <div className="h-10 w-10 rounded-2xl bg-[#81B64C] border-b-2 border-[#5D8A33] text-white flex items-center justify-center shrink-0">
+                <GraduationCap className="w-5 h-5" />
+              </div>
+              <div className="flex-1 rounded-2xl rounded-tl-xs bg-[#3B3834] border border-white/[0.07] p-3">
+                {puzzle.explanation ? (
+                  <div className="text-xs space-y-1.5 text-[#F3F1EC] leading-relaxed">
+                    <p>
+                      <span className="text-[#F58273] font-bold">
+                        Niyə <span className="font-mono-num">{puzzle.playedSan}</span> səhv idi:{" "}
+                      </span>
+                      {puzzle.explanation.whyBad}
+                    </p>
+                    <p>
+                      <span className="text-[#A3D96C] font-bold">
+                        Niyə <span className="font-mono-num">{puzzle.bestSan}</span>:{" "}
+                      </span>
+                      {puzzle.explanation.whyBest}
+                    </p>
+                  </div>
+                ) : loadingEx ? (
+                  <div className="space-y-2">
+                    <Skeleton className="h-3.5 w-3/4" />
+                    <Skeleton className="h-3.5 w-full" />
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#B2ADA6]">{exError ? "İzah yüklənmədi." : "İzah yoxdur."}</p>
                 )}
               </div>
-            ) : loadingEx ? (
-              <div className="space-y-2">
-                <Skeleton className="h-3.5 w-3/4" />
-                <Skeleton className="h-3.5 w-full" />
-                <Skeleton className="h-3.5 w-2/3" />
-              </div>
-            ) : (
-              <p className="text-xs text-[#8E95A2]">{exError ? "İzah yüklənmədi." : "İzah yoxdur."}</p>
-            )}
-          </Card>
-        </div>
-      )}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
