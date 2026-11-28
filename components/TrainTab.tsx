@@ -14,11 +14,12 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { requestCoach } from "@/lib/coachClient";
 import { COLOR_LABEL, PHASE_LABEL, fmtClock, fmtSec, moveLabel } from "@/lib/format";
+import { playChessSound } from "@/lib/sound";
 import type { Puzzle } from "@/lib/types";
-import Board from "./Board";
+import Board, { type BoardFeedback } from "./Board";
 import { useStore } from "./store";
 import { Badge, Button, Card, ColorDot, Skeleton } from "./ui";
 
@@ -168,6 +169,15 @@ function PuzzleView({
   const [wrongs, setWrongs] = useState(0);
   const [loadingEx, setLoadingEx] = useState(false);
   const [exError, setExError] = useState(false);
+  const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(null);
+  const [feedback, setFeedback] = useState<BoardFeedback | null>(null);
+  const revertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
+    };
+  }, []);
 
   const best = useMemo(() => {
     const c = new Chess(puzzle.fen);
@@ -222,12 +232,23 @@ function PuzzleView({
       return false;
     }
     if (best && m.san === best.san) {
+      if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
       setFen(c.fen());
+      setLastMove({ from, to });
+      setFeedback({ square: to, type: "correct" });
       setState("solved");
       setMsg(null);
+      playChessSound("correct");
       onUpdate({ status: puzzle.status === "failed" ? "failed" : "solved", attempts: puzzle.attempts + 1 });
       return true;
     }
+
+    // Wrong move: glide to target square, shake with red badge, then smoothly glide back
+    playChessSound("wrong");
+    setFen(c.fen());
+    setLastMove({ from, to });
+    setFeedback({ square: to, type: "wrong" });
+
     const w = wrongs + 1;
     setWrongs(w);
     onUpdate({ attempts: puzzle.attempts + 1 });
@@ -236,26 +257,41 @@ function PuzzleView({
     } else {
       setMsg(`${m.san} ən yaxşı gediş deyil. ${w >= 3 ? "" : "Yenidən cəhd et."}`);
     }
-    if (w >= 3) {
-      setState("revealed");
-      onUpdate({ status: "failed", attempts: puzzle.attempts + 1 });
-    }
-    return false;
+
+    if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
+    revertTimerRef.current = setTimeout(() => {
+      setFen(puzzle.fen);
+      setLastMove(null);
+      setFeedback(null);
+      if (w >= 3) {
+        setState("revealed");
+        onUpdate({ status: "failed", attempts: puzzle.attempts + 1 });
+      }
+    }, 360);
+
+    return true;
   };
 
   const giveUp = () => {
+    if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
+    setFen(puzzle.fen);
+    setFeedback(null);
     setState("revealed");
     onUpdate({ status: "failed" });
   };
 
   const retry = () => {
+    if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
     setFen(puzzle.fen);
+    setLastMove(null);
+    setFeedback(null);
     setState("playing");
     setWrongs(0);
     setMsg(null);
   };
 
-  const arrows = reveal && best ? [{ from: best.from, to: best.to, color: "rgba(107, 158, 120, 0.9)" }] : [];
+  const arrows =
+    state === "revealed" && best ? [{ from: best.from, to: best.to, color: "rgba(107, 158, 120, 0.88)" }] : [];
 
   return (
     <div className="space-y-2.5">
@@ -314,8 +350,10 @@ function PuzzleView({
         <Board
           fen={fen}
           orientation={puzzle.color === "w" ? "white" : "black"}
-          onMove={state === "playing" ? onMove : undefined}
+          onMove={state === "playing" && !feedback ? onMove : undefined}
           arrows={arrows}
+          lastMove={lastMove}
+          feedback={feedback}
           id={`pz-${puzzle.id}`}
         />
       </div>

@@ -19,7 +19,9 @@ import {
   Layers,
   ListTree,
   MapPin,
+  MessageSquare,
   RefreshCw,
+  SendHorizontal,
   SkipBack,
   SkipForward,
   Sparkles,
@@ -29,12 +31,11 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { analyzeGame, buildCoachRequest, momentId, puzzlesFromAnalysis } from "@/lib/analyzer";
-import { requestCoach } from "@/lib/coachClient";
+import { requestCoach, requestCoachChat } from "@/lib/coachClient";
 import { fetchAllGames } from "@/lib/fetchGames";
 import {
   CLASS_COLOR,
   CLASS_LABEL,
-  COLOR_LABEL,
   OUTCOME_LABEL,
   PHASE_LABEL,
   fmtClock,
@@ -43,11 +44,18 @@ import {
   fmtSec,
   moveLabel,
 } from "@/lib/format";
-import type { CoachResponse, GameAnalysis, GameSummary, MoveAnalysis } from "@/lib/types";
+import { playChessSound, playMoveSanSound } from "@/lib/sound";
+import type { CoachChatMessage, CoachResponse, GameAnalysis, GameSummary, MoveAnalysis } from "@/lib/types";
 import Board from "./Board";
 import EvalChart from "./EvalChart";
 import { useStore } from "./store";
 import { Badge, BottomSheet, Button, Card, ColorDot, Progress, Skeleton, Spinner, Stat } from "./ui";
+
+const QUICK_QUESTIONS = [
+  "Necə fikirləşməli idim?",
+  "Hara fokuslanmalı idim?",
+  "Planım nə olmalı idi?",
+] as const;
 
 export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal: () => void }) {
   const {
@@ -180,7 +188,7 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
         )}
       </AnimatePresence>
 
-      {/* Compact Top Action Bar (Once accounts are saved) */}
+      {/* Compact Top Action Bar */}
       {hasNames && (
         <div className="shrink-0 px-3 py-2 border-b border-white/[0.06] bg-[#111318] flex items-center justify-between gap-2">
           <div className="min-w-0 flex-1">
@@ -268,7 +276,7 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
         </div>
       )}
 
-      {/* First-Time Account Setup (Only when no accounts are saved yet) */}
+      {/* First-Time Account Setup */}
       {!hasNames && hydrated && (
         <div className="flex-1 min-h-0 flex items-center justify-center p-4">
           <Card title="Şahmat Hesabını Qoş" icon={<UserPlus className="w-4 h-4" />} className="w-full">
@@ -306,7 +314,7 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
         </div>
       )}
 
-      {/* Empty Ready State (Accounts saved, no game analyzed yet) */}
+      {/* Empty Ready State */}
       {hasNames && !current && !progress && (
         <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-6 text-center">
           <div className="h-11 w-11 rounded-xl bg-[#15171C] border border-white/[0.08] text-[#86B893] flex items-center justify-center mb-3">
@@ -360,7 +368,10 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
         {loadingGames && !games.length ? (
           <div className="space-y-2">
             {Array.from({ length: 5 }).map((_, idx) => (
-              <div key={idx} className="flex items-center gap-3 p-2.5 rounded-lg bg-[#0D0E11]/60 border border-white/[0.05]">
+              <div
+                key={idx}
+                className="flex items-center gap-3 p-2.5 rounded-lg bg-[#0D0E11]/60 border border-white/[0.05]"
+              >
                 <Skeleton className="w-1.5 h-8 rounded-full" />
                 <div className="flex-1 space-y-1.5">
                   <Skeleton className="h-3.5 w-36" />
@@ -435,35 +446,46 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
   const [ply, setPly] = useState<number>(-1);
   const [subTab, setSubTab] = useState<SubTab>("coach");
 
+  // Interactive position-aware Coach Chat state (clears automatically when navigating to a different move)
+  const [chatMessages, setChatMessages] = useState<CoachChatMessage[]>([]);
+  const [chatInput, setChatInput] = useState("");
+  const [chatLoading, setChatLoading] = useState(false);
+
   useEffect(() => {
     setPly(-1);
   }, [analysis.gameId]);
 
+  useEffect(() => {
+    setChatMessages([]);
+    setChatInput("");
+    setChatLoading(false);
+  }, [ply, analysis.gameId]);
+
   const cur: MoveAnalysis | undefined = ply >= 0 ? moves[ply] : undefined;
-  const fen = cur ? cur.fenAfter : moves[0]?.fenBefore;
+  const boardFen = cur ? cur.fenAfter : moves[0]?.fenBefore;
   const next = moves[ply + 1];
 
+  // Single clean best-move arrow only when viewing an inaccuracy/mistake/blunder (zero overlapping arrows)
   const arrows = useMemo(() => {
-    const a = [];
-    if (cur) {
-      a.push({
-        from: cur.uci.slice(0, 2),
-        to: cur.uci.slice(2, 4),
-        color: cur.loss >= 150 ? "rgba(217, 92, 92, 0.85)" : "rgba(160, 166, 178, 0.65)",
-      });
-    }
     if (cur && cur.loss >= 80 && cur.bestUci) {
-      a.push({
-        from: cur.bestUci.slice(0, 2),
-        to: cur.bestUci.slice(2, 4),
-        color: "rgba(107, 158, 120, 0.9)",
-      });
+      return [
+        {
+          from: cur.bestUci.slice(0, 2),
+          to: cur.bestUci.slice(2, 4),
+          color: "rgba(107, 158, 120, 0.85)",
+        },
+      ];
     }
-    return a;
+    return [];
   }, [cur]);
 
-  const showBefore = !!(cur && cur.loss >= 80 && cur.bestUci);
-  const boardFen = showBefore ? cur!.fenBefore : fen;
+  const lastMove = useMemo(() => {
+    if (!cur || !cur.uci || cur.uci.length < 4) return null;
+    return {
+      from: cur.uci.slice(0, 2),
+      to: cur.uci.slice(2, 4),
+    };
+  }, [cur]);
 
   const userMoves = moves.filter((m) => m.color === game.userColor);
   const rushed = userMoves.filter((m) => m.rushed);
@@ -472,9 +494,55 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
   const evalNow = cur ? cur.evalAfter : moves[0]?.evalBefore ?? 0;
   const coachById = new Map(coach?.moments.map((m) => [m.id, m]) ?? []);
 
-  const jump = (p: number) => {
-    setPly(p);
+  const navigatePly = (nextPly: number) => {
+    const clamped = Math.max(-1, Math.min(moves.length - 1, nextPly));
+    if (clamped === ply) return;
+    setPly(clamped);
+    if (clamped >= 0 && moves[clamped]) {
+      playMoveSanSound(moves[clamped].san);
+    } else {
+      playChessSound("move");
+    }
   };
+
+  // Target move context for the Coach Chat (active move on board, or first critical moment, or first move)
+  const activeChatMove: MoveAnalysis | undefined = cur ?? analysis.critical[0] ?? moves[0];
+
+  async function askCoachQuestion(questionText: string) {
+    const q = questionText.trim();
+    if (!q || chatLoading) return;
+
+    const nextHistory: CoachChatMessage[] = [...chatMessages, { role: "user", text: q }];
+    setChatMessages(nextHistory);
+    setChatInput("");
+    setChatLoading(true);
+
+    try {
+      const res = await requestCoachChat({
+        fen: activeChatMove ? activeChatMove.fenBefore : boardFen,
+        moveNumber: activeChatMove?.moveNumber,
+        color: activeChatMove?.color ?? game.userColor,
+        playedMove: activeChatMove?.san,
+        bestMove: activeChatMove?.bestSan,
+        evalBefore: activeChatMove?.evalBefore,
+        evalAfter: activeChatMove?.evalAfter,
+        timeSpent: activeChatMove?.timeSpent,
+        messages: nextHistory.slice(-4),
+        question: q,
+      });
+      setChatMessages((prev) => [...prev, { role: "assistant", text: res.answer }]);
+    } catch {
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          role: "assistant",
+          text: "• Bu mövqedə əvvəlcə rəqibin birbaşa təhdidlərini (şah, alış, hücum) yoxla.\n• Qayda: Namizəd gedişini oynamazdan əvvəl rəqibin ən güclü cavabını hesabla.",
+        },
+      ]);
+    } finally {
+      setChatLoading(false);
+    }
+  }
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
@@ -487,6 +555,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
               fen={boardFen}
               orientation={game.userColor === "w" ? "white" : "black"}
               arrows={arrows}
+              lastMove={lastMove}
               id="analysis-board"
             />
           </div>
@@ -523,7 +592,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
-              onClick={() => setPly(-1)}
+              onClick={() => navigatePly(-1)}
               aria-label="Əvvələ"
               className="h-7 w-7 rounded-md bg-[#1C1F26] hover:bg-[#252932] text-[#D5D8E0] flex items-center justify-center transition-all active:scale-95"
             >
@@ -531,7 +600,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
             </button>
             <button
               type="button"
-              onClick={() => setPly((p) => Math.max(-1, p - 1))}
+              onClick={() => navigatePly(ply - 1)}
               aria-label="Öncəki gediş"
               className="h-7 w-7 rounded-md bg-[#1C1F26] hover:bg-[#252932] text-[#D5D8E0] flex items-center justify-center transition-all active:scale-95"
             >
@@ -539,7 +608,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
             </button>
             <button
               type="button"
-              onClick={() => setPly((p) => Math.min(moves.length - 1, p + 1))}
+              onClick={() => navigatePly(ply + 1)}
               disabled={!next}
               aria-label="Növbəti gediş"
               className="h-7 w-7 rounded-md bg-[#1C1F26] hover:bg-[#252932] text-[#D5D8E0] disabled:opacity-35 flex items-center justify-center transition-all active:scale-95"
@@ -548,7 +617,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
             </button>
             <button
               type="button"
-              onClick={() => setPly(moves.length - 1)}
+              onClick={() => navigatePly(moves.length - 1)}
               aria-label="Sona"
               className="h-7 w-7 rounded-md bg-[#1C1F26] hover:bg-[#252932] text-[#D5D8E0] flex items-center justify-center transition-all active:scale-95"
             >
@@ -619,7 +688,6 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                   <div className="space-y-2">
                     <Skeleton className="h-12 w-full" />
                     <Skeleton className="h-20 w-full" />
-                    <Skeleton className="h-16 w-full" />
                   </div>
                 </Card>
               ) : (
@@ -651,6 +719,92 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                     )}
                   </div>
 
+                  {/* Position-Aware Interactive AI Coach Chat */}
+                  <div className="rounded-xl bg-[#15171C] border border-white/[0.08] p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-semibold text-[#ECEEF2] flex items-center gap-1.5">
+                        <MessageSquare className="w-3.5 h-3.5 text-[#86B893]" />
+                        <span>Məşqçidən Soruş</span>
+                      </div>
+                      {activeChatMove && (
+                        <Badge tone="slate" className="font-mono-num">
+                          {moveLabel(activeChatMove.moveNumber, activeChatMove.color, activeChatMove.san)}
+                          {activeChatMove.bestSan && activeChatMove.loss >= 80
+                            ? ` → ${activeChatMove.bestSan}`
+                            : ""}
+                        </Badge>
+                      )}
+                    </div>
+
+                    {/* 3 One-Tap Quick-Question Chips */}
+                    <div className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-0.5 px-0.5">
+                      {QUICK_QUESTIONS.map((qText) => (
+                        <button
+                          key={qText}
+                          type="button"
+                          disabled={chatLoading}
+                          onClick={() => askCoachQuestion(qText)}
+                          className="whitespace-nowrap rounded-lg bg-[#1C1F26] hover:bg-[#242832] border border-white/[0.08] px-2.5 py-1.5 text-[11px] font-medium text-[#D5D8E0] transition-all active:scale-[0.98] disabled:opacity-45"
+                        >
+                          {qText}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Chat Messages Area */}
+                    {(chatMessages.length > 0 || chatLoading) && (
+                      <div className="space-y-2 pt-1 max-h-44 overflow-y-auto no-scrollbar">
+                        {chatMessages.map((m, idx) => (
+                          <div
+                            key={idx}
+                            className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
+                          >
+                            <div
+                              className={`max-w-[90%] rounded-xl px-2.5 py-2 text-xs leading-relaxed whitespace-pre-line ${
+                                m.role === "user"
+                                  ? "bg-[#6B9E78] text-[#0D0E11] font-medium"
+                                  : "bg-[#0D0E11] border border-white/[0.08] text-[#D5D8E0]"
+                              }`}
+                            >
+                              {m.text}
+                            </div>
+                          </div>
+                        ))}
+                        {chatLoading && (
+                          <div className="rounded-xl bg-[#0D0E11] border border-white/[0.06] p-2.5 space-y-1.5 max-w-[85%]">
+                            <Skeleton className="h-3 w-48" />
+                            <Skeleton className="h-3 w-36" />
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Compact Input Bar */}
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        askCoachQuestion(chatInput);
+                      }}
+                      className="flex items-center gap-1.5"
+                    >
+                      <input
+                        value={chatInput}
+                        onChange={(e) => setChatInput(e.target.value)}
+                        placeholder="Məşqçidən soruş..."
+                        disabled={chatLoading}
+                        className="flex-1 h-8 rounded-lg bg-[#0D0E11] border border-white/[0.08] px-2.5 text-xs text-[#ECEEF2] placeholder:text-[#6E7582] outline-none focus:border-[#6B9E78] transition-colors"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!chatInput.trim() || chatLoading}
+                        aria-label="Göndər"
+                        className="h-8 w-8 rounded-lg bg-[#6B9E78] hover:bg-[#78AB85] text-[#0D0E11] flex items-center justify-center transition-all active:scale-95 disabled:opacity-40 shrink-0"
+                      >
+                        <SendHorizontal className="w-3.5 h-3.5" />
+                      </button>
+                    </form>
+                  </div>
+
                   {/* Critical Moments */}
                   {analysis.critical.map((m) => {
                     const ex = coachById.get(momentId(analysis.gameId, m.ply));
@@ -667,7 +821,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                         <button
                           type="button"
                           className="w-full flex items-center justify-between gap-2 text-left active:scale-[0.99]"
-                          onClick={() => jump(m.ply)}
+                          onClick={() => navigatePly(m.ply)}
                         >
                           <span className="font-mono-num text-xs font-semibold flex items-center gap-1.5">
                             <span className="text-[#ECEEF2]">{moveLabel(m.moveNumber, m.color, m.san)}</span>
@@ -720,7 +874,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
               className="space-y-2.5"
             >
               <Card className="!p-2.5">
-                <EvalChart moves={moves} current={ply} onSelect={setPly} />
+                <EvalChart moves={moves} current={ply} onSelect={navigatePly} />
                 <div className="flex items-center justify-center gap-4 text-[10px] text-[#8E95A2] mt-1.5">
                   <span className="flex items-center gap-1">
                     <span className="w-2 h-2 rounded-full bg-[#9B7EDE]" /> Tələsik
@@ -737,7 +891,14 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
               <Card className="!p-2.5">
                 <div className="grid grid-cols-[2.2rem_1fr_1fr] gap-x-1.5 gap-y-0.5 text-xs font-mono-num">
                   {Array.from({ length: Math.ceil(moves.length / 2) }).map((_, i) => (
-                    <MoveRow key={i} n={i + 1} w={moves[i * 2]} b={moves[i * 2 + 1]} ply={ply} onSelect={setPly} />
+                    <MoveRow
+                      key={i}
+                      n={i + 1}
+                      w={moves[i * 2]}
+                      b={moves[i * 2 + 1]}
+                      ply={ply}
+                      onSelect={navigatePly}
+                    />
                   ))}
                 </div>
               </Card>
@@ -781,7 +942,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                       <li key={m.ply}>
                         <button
                           type="button"
-                          onClick={() => jump(m.ply)}
+                          onClick={() => navigatePly(m.ply)}
                           className="w-full rounded-lg bg-[#8C6FD1]/10 border border-[#8C6FD1]/25 p-2.5 text-left transition-all active:scale-[0.99]"
                         >
                           <div className="flex items-center justify-between text-xs">
@@ -814,7 +975,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
               </Card>
 
               {/* Opening Deviation */}
-              {analysis.deviation && <DeviationCard analysis={analysis} onJump={jump} />}
+              {analysis.deviation && <DeviationCard analysis={analysis} onJump={navigatePly} />}
 
               {/* Phase Breakdown */}
               <Card title="Mərhələlər üzrə" icon={<Layers className="w-4 h-4" />}>

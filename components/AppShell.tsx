@@ -1,7 +1,18 @@
 "use client";
 import { AnimatePresence, motion } from "framer-motion";
-import { BookOpen, ChevronDown, LineChart, Swords, Target, UserCheck, UserPlus } from "lucide-react";
+import {
+  BookOpen,
+  ChevronDown,
+  LineChart,
+  Swords,
+  Target,
+  UserCheck,
+  UserPlus,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { useEffect, useState, type ComponentType } from "react";
+import { isSoundMuted, playChessSound, setSoundMuted } from "@/lib/sound";
 import AnalyzeTab from "./AnalyzeTab";
 import OpeningsTab from "./OpeningsTab";
 import { StoreProvider, useStore } from "./store";
@@ -13,12 +24,14 @@ type Tab = "analyze" | "openings" | "train";
 function Shell() {
   const [tab, setTab] = useState<Tab>("analyze");
   const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [muted, setMuted] = useState(false);
   const { puzzles, usernames, setUsernames, hydrated } = useStore();
   const [cc, setCc] = useState("");
   const [li, setLi] = useState("");
   const pendingCount = puzzles.filter((p) => p.status !== "solved").length;
 
   useEffect(() => {
+    setMuted(isSoundMuted());
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {
         /* ignore SW registration failure in dev/restricted contexts */
@@ -52,6 +65,15 @@ function Shell() {
     setAccountModalOpen(false);
   }
 
+  function handleToggleMute() {
+    const next = !muted;
+    setMuted(next);
+    setSoundMuted(next);
+    if (!next) {
+      playChessSound("move");
+    }
+  }
+
   return (
     <div className="h-dvh overflow-hidden flex flex-col max-w-lg mx-auto bg-[#0D0E11] text-[#ECEEF2]">
       {/* Compact native-style top header */}
@@ -66,22 +88,34 @@ function Shell() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setAccountModalOpen(true)}
-          className={`h-8 rounded-lg px-2.5 text-xs font-medium flex items-center gap-1.5 border transition-all active:scale-[0.98] ${
-            hasNames
-              ? "bg-[#15171C] border-white/[0.08] text-[#D5D8E0] hover:border-white/[0.16]"
-              : "bg-[#6B9E78]/15 border-[#6B9E78]/35 text-[#86B893]"
-          }`}
-        >
-          {hasNames ? <UserCheck className="w-3.5 h-3.5 text-[#86B893]" /> : <UserPlus className="w-3.5 h-3.5" />}
-          <span className="max-w-[110px] truncate">{activeAccountLabel}</span>
-          {usernames.chesscom && usernames.lichess && (
-            <span className="text-[10px] text-[#7D8492] font-mono-num">+1</span>
-          )}
-          <ChevronDown className="w-3 h-3 text-[#7D8492]" />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleToggleMute}
+            aria-label={muted ? "Səsi aç" : "Səsi bağla"}
+            title={muted ? "Səsi aç" : "Səsi bağla"}
+            className="h-8 w-8 rounded-lg bg-[#15171C] border border-white/[0.08] hover:border-white/[0.16] text-[#A0A6B2] flex items-center justify-center transition-all active:scale-95"
+          >
+            {muted ? <VolumeX className="w-3.5 h-3.5 text-[#7D8492]" /> : <Volume2 className="w-3.5 h-3.5 text-[#86B893]" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAccountModalOpen(true)}
+            className={`h-8 rounded-lg px-2.5 text-xs font-medium flex items-center gap-1.5 border transition-all active:scale-[0.98] ${
+              hasNames
+                ? "bg-[#15171C] border-white/[0.08] text-[#D5D8E0] hover:border-white/[0.16]"
+                : "bg-[#6B9E78]/15 border-[#6B9E78]/35 text-[#86B893]"
+            }`}
+          >
+            {hasNames ? <UserCheck className="w-3.5 h-3.5 text-[#86B893]" /> : <UserPlus className="w-3.5 h-3.5" />}
+            <span className="max-w-[105px] truncate">{activeAccountLabel}</span>
+            {usernames.chesscom && usernames.lichess && (
+              <span className="text-[10px] text-[#7D8492] font-mono-num">+1</span>
+            )}
+            <ChevronDown className="w-3 h-3 text-[#7D8492]" />
+          </button>
+        </div>
       </header>
 
       {/* Viewport-first main area */}

@@ -145,6 +145,29 @@ export interface CoachResponse {
   note?: string;
 }
 
+export interface CoachChatMessage {
+  role: "user" | "assistant";
+  text: string;
+}
+
+export interface CoachChatRequest {
+  fen: string;
+  moveNumber?: number;
+  color?: Color;
+  playedMove?: string;
+  bestMove?: string;
+  evalBefore?: number;
+  evalAfter?: number;
+  timeSpent?: number | null;
+  messages?: CoachChatMessage[];
+  question: string;
+}
+
+export interface CoachChatResponse {
+  source: "gemini" | "fallback";
+  answer: string;
+}
+
 export interface Puzzle {
   id: string;
   gameId: string;
