@@ -1,0 +1,170 @@
+export type Platform = "chesscom" | "lichess";
+export type Color = "w" | "b";
+export type Outcome = "win" | "loss" | "draw";
+export type Phase = "opening" | "middlegame" | "endgame";
+export type Classification = "book" | "best" | "good" | "inaccuracy" | "mistake" | "blunder";
+
+export interface GameSummary {
+  id: string;
+  platform: Platform;
+  url: string;
+  pgn: string;
+  white: string;
+  black: string;
+  whiteElo?: number;
+  blackElo?: number;
+  userColor: Color;
+  outcome: Outcome;
+  opening: string;
+  openingFamily: string;
+  eco?: string;
+  openingPly?: number;
+  endTime: number; // ms epoch
+  timeControl: string;
+  timeClass?: string;
+}
+
+/** Score always from White's point of view. */
+export interface Score {
+  cp?: number;
+  mate?: number;
+}
+
+export interface PositionEval {
+  score: Score;
+  bestUci?: string;
+  depth: number;
+  source: "cloud" | "stockfish" | "terminal";
+}
+
+export interface MoveAnalysis {
+  ply: number; // 0-based half-move index
+  moveNumber: number;
+  color: Color;
+  san: string;
+  uci: string;
+  fenBefore: string;
+  fenAfter: string;
+  evalBefore: number; // white POV centipawns (clamped)
+  evalAfter: number;
+  loss: number; // centipawns lost from mover POV (>= 0)
+  bestUci?: string;
+  bestSan?: string;
+  timeSpent: number | null; // seconds
+  clockAfter: number | null; // seconds remaining after the move
+  phase: Phase;
+  isBook: boolean;
+  isForcedRecapture: boolean;
+  isOnlyMove: boolean;
+  classification: Classification;
+  rushed: boolean;
+}
+
+export interface PhaseStat {
+  phase: Phase;
+  moves: number;
+  avgTime: number | null;
+  inaccuracies: number;
+  mistakes: number;
+  blunders: number;
+  rushed: number;
+  accuracy: number;
+}
+
+export interface ExplorerMove {
+  san: string;
+  uci: string;
+  white: number;
+  draws: number;
+  black: number;
+}
+
+export interface Deviation {
+  ply: number;
+  moveNumber: number;
+  color: Color;
+  san: string;
+  byUser: boolean;
+  fenBefore: string;
+  openingName?: string;
+  alternatives: { san: string; games: number; scoreForMover: number }[];
+  engineSuggestion?: string;
+  source: "explorer" | "heuristic";
+}
+
+export interface GameAnalysis {
+  gameId: string;
+  game: GameSummary;
+  moves: MoveAnalysis[];
+  deviation: Deviation | null;
+  phaseStats: PhaseStat[];
+  accuracy: number;
+  critical: MoveAnalysis[];
+  analyzedAt: number;
+  cloudHits: number;
+  engineHits: number;
+  hasClock: boolean;
+}
+
+export interface CoachMomentInput {
+  id: string;
+  moveNumber: number;
+  color: Color;
+  fen: string;
+  playedMove: string;
+  bestMove: string;
+  evalBefore: number;
+  evalAfter: number;
+  evalDrop: number;
+  timeSpentSec: number | null;
+  clockRemainingSec: number | null;
+  phase: Phase;
+  rushed: boolean;
+}
+
+export interface CoachRequest {
+  userColor: Color;
+  opening?: string;
+  outcome?: Outcome;
+  timeControl?: string;
+  moments: CoachMomentInput[];
+}
+
+export interface CoachMomentOutput {
+  id: string;
+  whyBad: string;
+  whyBest: string;
+  behavior: string;
+}
+
+export interface CoachResponse {
+  source: "gemini" | "fallback";
+  summary: string;
+  mainLesson: string;
+  moments: CoachMomentOutput[];
+  note?: string;
+}
+
+export interface Puzzle {
+  id: string;
+  gameId: string;
+  fen: string;
+  bestUci: string;
+  bestSan: string;
+  playedSan: string;
+  loss: number;
+  rushed: boolean;
+  timeSpent: number | null;
+  clockAfter: number | null;
+  moveNumber: number;
+  color: Color;
+  phase: Phase;
+  opponent: string;
+  url: string;
+  evalBefore: number;
+  evalAfter: number;
+  explanation?: CoachMomentOutput;
+  createdAt: number;
+  status: "new" | "solved" | "failed";
+  attempts: number;
+}
