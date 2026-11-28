@@ -19,7 +19,14 @@ interface Props {
   id?: string;
 }
 
-export default function Board({ fen, orientation = "white", arrows = [], highlights = {}, onMove, id = "board" }: Props) {
+export default function Board({
+  fen,
+  orientation = "white",
+  arrows = [],
+  highlights = {},
+  onMove,
+  id = "board",
+}: Props) {
   const [selected, setSelected] = useState<string | null>(null);
 
   const game = useMemo(() => {
@@ -44,16 +51,21 @@ export default function Board({ fen, orientation = "white", arrows = [], highlig
   };
 
   const squareStyles: Record<string, CSSProperties> = { ...highlights };
-  if (selected) squareStyles[selected] = { ...squareStyles[selected], background: "rgba(250, 204, 21, 0.55)" };
+  if (selected) {
+    squareStyles[selected] = {
+      ...squareStyles[selected],
+      background: "rgba(107, 158, 120, 0.45)",
+    };
+  }
   for (const t of targets) {
     squareStyles[t] = {
       ...squareStyles[t],
-      background: "radial-gradient(circle, rgba(16,185,129,.55) 22%, transparent 24%)",
+      background: "radial-gradient(circle, rgba(107, 158, 120, 0.65) 21%, transparent 23%)",
     };
   }
 
   return (
-    <div className="w-full aspect-square rounded-xl overflow-hidden shadow-lg shadow-black/40 touch-none select-none">
+    <div className="w-full aspect-square rounded-lg overflow-hidden ring-1 ring-white/[0.1] shadow-md shadow-black/50 touch-none select-none">
       <Chessboard
         options={{
           id,
@@ -61,11 +73,15 @@ export default function Board({ fen, orientation = "white", arrows = [], highlig
           boardOrientation: orientation,
           allowDragging: !!onMove,
           allowDrawingArrows: false,
-          animationDurationInMs: 200,
-          darkSquareStyle: { backgroundColor: "#4b7399" },
-          lightSquareStyle: { backgroundColor: "#eae9d2" },
+          animationDurationInMs: 180,
+          darkSquareStyle: { backgroundColor: "#586D5E" },
+          lightSquareStyle: { backgroundColor: "#DFDDD2" },
           squareStyles,
-          arrows: arrows.map((a) => ({ startSquare: a.from, endSquare: a.to, color: a.color ?? "rgba(16,185,129,0.85)" })),
+          arrows: arrows.map((a) => ({
+            startSquare: a.from,
+            endSquare: a.to,
+            color: a.color ?? "rgba(107, 158, 120, 0.88)",
+          })),
           canDragPiece: ({ piece }) => {
             if (!onMove || !game) return false;
             return piece.pieceType[0] === game.turn();
@@ -80,8 +96,11 @@ export default function Board({ fen, orientation = "white", arrows = [], highlig
               tryMove(selected, square);
               return;
             }
-            if (piece && piece.pieceType[0] === game.turn()) setSelected(square === selected ? null : square);
-            else setSelected(null);
+            if (piece && piece.pieceType[0] === game.turn()) {
+              setSelected(square === selected ? null : square);
+            } else {
+              setSelected(null);
+            }
           },
         }}
       />

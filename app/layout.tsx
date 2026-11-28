@@ -1,6 +1,19 @@
 import type { Metadata, Viewport } from "next";
+import { Inter, JetBrains_Mono } from "next/font/google";
 import type { ReactNode } from "react";
 import "./globals.css";
+
+const inter = Inter({
+  subsets: ["latin", "latin-ext"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin", "latin-ext"],
+  variable: "--font-mono",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "Şahmat Məşqçisi AI",
@@ -22,7 +35,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#020617",
+  themeColor: "#0D0E11",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -32,8 +45,8 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="az" className="dark">
-      <body className="bg-slate-950 text-slate-100 antialiased min-h-dvh">{children}</body>
+    <html lang="az" className={`dark ${inter.variable} ${jetbrainsMono.variable}`}>
+      <body className="bg-[#0D0E11] text-[#ECEEF2] antialiased h-dvh overflow-hidden">{children}</body>
     </html>
   );
 }

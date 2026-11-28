@@ -16,12 +16,12 @@ export const CLASS_LABEL: Record<Classification, string> = {
 };
 
 export const CLASS_COLOR: Record<Classification, string> = {
-  book: "text-sky-300",
-  best: "text-emerald-400",
-  good: "text-emerald-200",
-  inaccuracy: "text-yellow-300",
-  mistake: "text-orange-400",
-  blunder: "text-red-500",
+  book: "text-[#82B1D4]",
+  best: "text-[#86B893]",
+  good: "text-[#A7C7B0]",
+  inaccuracy: "text-[#DFC16D]",
+  mistake: "text-[#E2A862]",
+  blunder: "text-[#E57373]",
 };
 
 export const OUTCOME_LABEL: Record<Outcome, string> = {
@@ -45,7 +45,7 @@ export function fmtClock(sec: number | null | undefined): string {
 
 export function fmtSec(sec: number | null | undefined): string {
   if (sec == null || !isFinite(sec)) return "—";
-  return sec < 10 ? `${sec.toFixed(1)} san` : `${Math.round(sec)} san`;
+  return sec < 10 ? `${sec.toFixed(1)}s` : `${Math.round(sec)}s`;
 }
 
 export function fmtEval(cp: number): string {
