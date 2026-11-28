@@ -104,7 +104,12 @@ async function callGemini(apiKey: string, req: CoachRequest): Promise<CoachRespo
       rushed: m.rushed,
     })),
   };
-  const models = [process.env.GEMINI_MODEL || "gemini-2.5-flash", "gemini-flash-latest"];
+  const models = [
+    process.env.GEMINI_MODEL || "gemini-2.5-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.1-flash-lite",
+  ];
   let lastErr: unknown;
   for (const model of [...new Set(models)]) {
     try {
@@ -116,6 +121,7 @@ async function callGemini(apiKey: string, req: CoachRequest): Promise<CoachRespo
           responseMimeType: "application/json",
           responseSchema: schema,
           temperature: 0.5,
+          abortSignal: AbortSignal.timeout(18_000),
         },
       });
       const text = res.text ?? "";
