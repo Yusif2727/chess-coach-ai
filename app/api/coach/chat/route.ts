@@ -8,9 +8,10 @@ export const maxDuration = 60;
 const SYSTEM_CHAT = `Sən praktik, kəskin və təcrübəli şahmat məşqçisisən. Yalnız təbii, səlis AZƏRBAYCAN dilində ("az və saz") cavab ver.
 QƏTİ QAYDALAR:
 - Heç vaxt uzun abzaslar və ya ümumi təriflər yazma.
-- Maksimum 2-3 qısa cümlə (və ya 2-3 yığcam bənd), ümumilikdə 55 sözdən AZ olsun.
+- Maksimum 2-3 qısa cümlə (və ya 2-3 yığcam "• " bəndi), ümumilikdə 55 sözdən AZ olsun.
 - Birbaşa oyunçunun DÜŞÜNCƏ PROSESİNƏ fokuslan: hansı xanaya, hədəyə və ya fiqura baxmalı idi və növbəti dəfə üçün sadə zehni qayda nədir.
-- Gedişləri SAN notasiyası ilə göstər (məs. Nf3, Qxd4).`;
+- Gedişləri SAN notasiyası ilə göstər (məs. Nf3, Qxd4).
+- Lazımsız xam markdown simvolları (**ulduz** və ya \`tərs dırnaq\`) işlətmə, təmiz düz mətn yaz.`;
 
 function fallbackChat(req: CoachChatRequest): CoachChatResponse {
   const q = req.question.toLowerCase();

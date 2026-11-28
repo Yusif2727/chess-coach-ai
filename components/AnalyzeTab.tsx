@@ -53,6 +53,61 @@ const QUICK_QUESTIONS = [
   "Planım nə olmalı idi?",
 ] as const;
 
+/** Parses inline **bold**, *italic*, and `code/move` tokens into styled React nodes without raw * or ` characters. */
+function renderFormattedInline(line: string) {
+  const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*)/g;
+  const parts = line.split(tokenRegex);
+  return parts.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={idx} className="font-extrabold text-[#F3F1EC]">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return (
+        <code
+          key={idx}
+          className="font-mono-num font-bold text-[#A3D96C] bg-[#383531] border border-white/[0.08] rounded-md px-1.5 py-0.5 mx-0.5 text-[11px]"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return (
+        <strong key={idx} className="font-bold text-[#F3F1EC]">
+          {part.slice(1, -1)}
+        </strong>
+      );
+    }
+    return <span key={idx}>{part.replace(/\*\*/g, "").replace(/`/g, "")}</span>;
+  });
+}
+
+function renderFormattedMessage(text: string) {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  return (
+    <div className="space-y-1.5">
+      {lines.map((line, i) => {
+        const isBullet = /^([•\-*]|\d+\.)\s+/.test(line);
+        const cleanLine = line.replace(/^([•\-*])\s+/, "");
+        return (
+          <div key={i} className={isBullet ? "flex items-start gap-1.5" : ""}>
+            {isBullet && <span className="text-[#81B64C] font-bold leading-relaxed shrink-0">•</span>}
+            <span className="leading-relaxed">{renderFormattedInline(cleanLine)}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal: () => void }) {
   const {
     usernames,
@@ -162,7 +217,7 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
   }
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-y-auto no-scrollbar">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Animated Toast Notification */}
       <AnimatePresence>
         {toast && (
@@ -178,9 +233,9 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
         )}
       </AnimatePresence>
 
-      {/* Compact Top Game Strip */}
+      {/* Compact Top Game Strip (Fixed above scroll viewport so it never clips content below) */}
       {hasNames && (
-        <div className="shrink-0 px-3.5 py-2.5 bg-[#302E2B]/70 border-b border-white/[0.06] flex items-center justify-between gap-2">
+        <div className="shrink-0 z-30 px-3.5 py-2.5 bg-[#302E2B] border-b border-white/[0.06] flex items-center justify-between gap-2">
           <div className="min-w-0 flex-1">
             {current ? (
               <div className="flex items-center gap-2 min-w-0">
@@ -244,115 +299,118 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
         </div>
       )}
 
-      {/* Local Error Banner */}
-      {errors.length > 0 && (
-        <div className="shrink-0 mx-3.5 mt-3 rounded-2xl bg-[#E05A47]/15 border border-[#E05A47]/30 px-3.5 py-2.5 text-xs text-[#F58273] space-y-1">
-          {errors.map((e, i) => (
-            <p key={i} className="flex items-center gap-2 font-medium">
-              <AlertCircle className="w-4 h-4 shrink-0 text-[#E05A47]" />
-              <span>{e}</span>
-            </p>
-          ))}
-        </div>
-      )}
-
-      {/* Progress State */}
-      {progress && (
-        <div className="px-3.5 pt-4 shrink-0">
-          <Card>
-            <Progress value={progress.pct} label={progress.label} />
-          </Card>
-        </div>
-      )}
-
-      {/* First-Time Account Setup */}
-      {!hasNames && hydrated && (
-        <div className="flex-1 min-h-0 flex items-center justify-center p-4">
-          <Card title="Şahmat Hesabını Qoş" icon={<UserPlus className="w-5 h-5 text-[#81B64C]" />} className="w-full">
-            <form className="space-y-3.5" onSubmit={saveOnboardingNames}>
-              <p className="text-xs text-[#B2ADA6] leading-relaxed">
-                Oyunlarını gətirmək və fərdi məşqçini aktivləşdirmək üçün Chess.com və ya Lichess adını yaz.
+      {/* Scrollable Inner Viewport */}
+      <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar scroll-pt-4 flex flex-col">
+        {/* Local Error Banner */}
+        {errors.length > 0 && (
+          <div className="shrink-0 mx-3.5 mt-3 rounded-2xl bg-[#E05A47]/15 border border-[#E05A47]/30 px-3.5 py-2.5 text-xs text-[#F58273] space-y-1">
+            {errors.map((e, i) => (
+              <p key={i} className="flex items-center gap-2 font-medium">
+                <AlertCircle className="w-4 h-4 shrink-0 text-[#E05A47]" />
+                <span>{e}</span>
               </p>
-              <label className="block">
-                <span className="text-xs font-bold text-[#D1CCC4]">Chess.com istifadəçi adı</span>
-                <input
-                  value={cc}
-                  onChange={(e) => setCc(e.target.value)}
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  placeholder="məs. hikaru"
-                  className="mt-1.5 w-full rounded-xl bg-[#262421] border border-white/[0.1] px-3.5 py-3 text-sm outline-none focus:border-[#81B64C]"
-                />
-              </label>
-              <label className="block">
-                <span className="text-xs font-bold text-[#D1CCC4]">Lichess istifadəçi adı</span>
-                <input
-                  value={li}
-                  onChange={(e) => setLi(e.target.value)}
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  placeholder="məs. DrNykterstein"
-                  className="mt-1.5 w-full rounded-xl bg-[#262421] border border-white/[0.1] px-3.5 py-3 text-sm outline-none focus:border-[#81B64C]"
-                />
-              </label>
-              <Button type="submit" className="w-full">
-                Yadda saxla və Başla
-              </Button>
-            </form>
-          </Card>
-        </div>
-      )}
+            ))}
+          </div>
+        )}
 
-      {/* Account Loading or Ready State (When no analysis is open yet) */}
-      {hasNames && !current && !progress && (
-        <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-5">
-          {loadingGames ? (
-            <Card className="w-full space-y-3">
-              <div className="flex items-center gap-2.5 text-sm font-bold text-[#F3F1EC]">
-                <Spinner className="text-[#81B64C]" />
-                <span>{usernames.chesscom || usernames.lichess} üçün oyunlar gətirilir…</span>
-              </div>
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-12 w-full" />
+        {/* Progress State */}
+        {progress && (
+          <div className="px-3.5 pt-4 shrink-0">
+            <Card>
+              <Progress value={progress.pct} label={progress.label} />
             </Card>
-          ) : (
-            <div className="w-full max-w-sm rounded-3xl bg-[#302E2B] border border-white/[0.06] p-6 text-center shadow-lg">
-              <div className="h-14 w-14 rounded-2xl bg-[#81B64C]/20 border border-[#81B64C]/35 text-[#81B64C] flex items-center justify-center mx-auto mb-3.5">
-                <GraduationCap className="w-7 h-7" />
-              </div>
-              <h2 className="text-base font-extrabold text-[#F3F1EC]">
-                Xoş gəldin, {usernames.chesscom || usernames.lichess}!
-              </h2>
-              <p className="text-xs text-[#B2ADA6] mt-1.5 mb-5 leading-relaxed">
-                {games.length > 0
-                  ? `Hesabından ${games.length} son oyun yükləndi. Son oyununu təhlil et və ya siyahıdan seç.`
-                  : "Son oyununu bir toxunuşla təhlil et və ya oyun siyahısını aç."}
-              </p>
-              <div className="flex gap-2.5">
-                <Button variant="secondary" className="flex-1" onClick={openGamePicker}>
-                  <History className="w-4 h-4 text-[#58B4EE]" />
-                  <span>Oyun seç</span>
-                </Button>
-                <Button className="flex-1" onClick={analyzeLatest} disabled={loadingGames}>
-                  <Zap className="w-4 h-4 fill-current" />
-                  <span>Son oyun</span>
-                </Button>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenAccountModal}
-                className="mt-4 text-xs font-semibold text-[#9E9992] hover:text-[#F3F1EC] transition-colors"
-              >
-                Başqa hesaba keç
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+          </div>
+        )}
 
-      {/* Main Analysis View */}
-      {current && !progress && <AnalysisView analysis={current.analysis} coach={current.coach} />}
+        {/* First-Time Account Setup */}
+        {!hasNames && hydrated && (
+          <div className="flex-1 min-h-0 flex items-center justify-center p-4">
+            <Card title="Şahmat Hesabını Qoş" icon={<UserPlus className="w-5 h-5 text-[#81B64C]" />} className="w-full">
+              <form className="space-y-3.5" onSubmit={saveOnboardingNames}>
+                <p className="text-xs text-[#B2ADA6] leading-relaxed">
+                  Oyunlarını gətirmək və fərdi məşqçini aktivləşdirmək üçün Chess.com və ya Lichess adını yaz.
+                </p>
+                <label className="block">
+                  <span className="text-xs font-bold text-[#D1CCC4]">Chess.com istifadəçi adı</span>
+                  <input
+                    value={cc}
+                    onChange={(e) => setCc(e.target.value)}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    placeholder="məs. hikaru"
+                    className="mt-1.5 w-full rounded-xl bg-[#262421] border border-white/[0.1] px-3.5 py-3 text-sm outline-none focus:border-[#81B64C]"
+                  />
+                </label>
+                <label className="block">
+                  <span className="text-xs font-bold text-[#D1CCC4]">Lichess istifadəçi adı</span>
+                  <input
+                    value={li}
+                    onChange={(e) => setLi(e.target.value)}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    placeholder="məs. DrNykterstein"
+                    className="mt-1.5 w-full rounded-xl bg-[#262421] border border-white/[0.1] px-3.5 py-3 text-sm outline-none focus:border-[#81B64C]"
+                  />
+                </label>
+                <Button type="submit" className="w-full">
+                  Yadda saxla və Başla
+                </Button>
+              </form>
+            </Card>
+          </div>
+        )}
+
+        {/* Account Loading or Ready State (When no analysis is open yet) */}
+        {hasNames && !current && !progress && (
+          <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-5">
+            {loadingGames ? (
+              <Card className="w-full space-y-3">
+                <div className="flex items-center gap-2.5 text-sm font-bold text-[#F3F1EC]">
+                  <Spinner className="text-[#81B64C]" />
+                  <span>{usernames.chesscom || usernames.lichess} üçün oyunlar gətirilir…</span>
+                </div>
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+              </Card>
+            ) : (
+              <div className="w-full max-w-sm rounded-3xl bg-[#302E2B] border border-white/[0.06] p-6 text-center shadow-lg">
+                <div className="h-14 w-14 rounded-2xl bg-[#81B64C]/20 border border-[#81B64C]/35 text-[#81B64C] flex items-center justify-center mx-auto mb-3.5">
+                  <GraduationCap className="w-7 h-7" />
+                </div>
+                <h2 className="text-base font-extrabold text-[#F3F1EC]">
+                  Xoş gəldin, {usernames.chesscom || usernames.lichess}!
+                </h2>
+                <p className="text-xs text-[#B2ADA6] mt-1.5 mb-5 leading-relaxed">
+                  {games.length > 0
+                    ? `Hesabından ${games.length} son oyun yükləndi. Son oyununu təhlil et və ya siyahıdan seç.`
+                    : "Son oyununu bir toxunuşla təhlil et və ya oyun siyahısını aç."}
+                </p>
+                <div className="flex gap-2.5">
+                  <Button variant="secondary" className="flex-1" onClick={openGamePicker}>
+                    <History className="w-4 h-4 text-[#58B4EE]" />
+                    <span>Oyun seç</span>
+                  </Button>
+                  <Button className="flex-1" onClick={analyzeLatest} disabled={loadingGames}>
+                    <Zap className="w-4 h-4 fill-current" />
+                    <span>Son oyun</span>
+                  </Button>
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenAccountModal}
+                  className="mt-4 text-xs font-semibold text-[#9E9992] hover:text-[#F3F1EC] transition-colors"
+                >
+                  Başqa hesaba keç
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Main Analysis View */}
+        {current && !progress && <AnalysisView analysis={current.analysis} coach={current.coach} />}
+      </div>
 
       {/* Slide-Up Game Picker Bottom Sheet */}
       <BottomSheet
@@ -571,9 +629,11 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
             />
           </div>
         </div>
+      </div>
 
-        {/* Clean Tactile Move Transport Bar */}
-        <div className="mt-2.5 flex items-center justify-between gap-2 bg-[#302E2B] border border-white/[0.06] rounded-2xl px-3 py-2 shadow-sm">
+      {/* Sticky Tactile Move Transport Bar (Never clipped by top header on scroll) */}
+      <div className="sticky top-0 z-20 px-2.5 pt-2 pb-1.5 bg-[#262421]/95 backdrop-blur-md">
+        <div className="flex items-center justify-between gap-2 bg-[#302E2B] border border-white/[0.06] rounded-2xl px-3 py-2 shadow-md">
           <div className="min-w-0 flex-1 flex items-center gap-2 text-xs truncate">
             <span className="font-mono-num font-bold text-[#F3F1EC] px-2 py-0.5 rounded-lg bg-[#262421]">
               {fmtEval(evalNow)}
@@ -632,7 +692,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
       </div>
 
       {/* Clean Segmented Sub-Tab Switcher (No Count Clutter) */}
-      <div className="mx-3.5 mt-3 mb-2.5 p-1 rounded-2xl bg-[#302E2B] border border-white/[0.06] grid grid-cols-3">
+      <div className="mx-3.5 mt-1.5 mb-2.5 p-1 rounded-2xl bg-[#302E2B] border border-white/[0.06] grid grid-cols-3">
         {(
           [
             { id: "coach", label: "Məşqçi", Icon: Sparkles, color: "text-[#81B64C]" },
@@ -697,10 +757,8 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                         <GraduationCap className="w-6 h-6" />
                         <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-[#A3D96C] ring-2 ring-[#302E2B]" />
                       </div>
-                      <div className="flex-1 rounded-2xl rounded-tl-xs bg-[#3B3834] border border-white/[0.07] p-3.5">
-                        <p className="text-xs font-medium text-[#F3F1EC] leading-relaxed">
-                          {coach.mainLesson.replace(/^Oyunun əsas dərsi:\s*/i, "")}
-                        </p>
+                      <div className="flex-1 rounded-2xl rounded-tl-xs bg-[#3B3834] border border-white/[0.07] p-3.5 text-xs font-medium text-[#F3F1EC]">
+                        {renderFormattedMessage(coach.mainLesson.replace(/^Oyunun əsas dərsi:\s*/i, ""))}
                       </div>
                     </div>
 
@@ -728,13 +786,13 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                             className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
                           >
                             <div
-                              className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-line ${
+                              className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
                                 m.role === "user"
                                   ? "bg-[#81B64C] text-white font-bold rounded-br-xs"
                                   : "bg-[#262421] border border-white/[0.07] text-[#F3F1EC] rounded-bl-xs"
                               }`}
                             >
-                              {m.text}
+                              {m.role === "assistant" ? renderFormattedMessage(m.text) : m.text}
                             </div>
                           </div>
                         ))}
