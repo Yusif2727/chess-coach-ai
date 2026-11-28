@@ -18,15 +18,17 @@ import {
   Layers,
   ListTree,
   MapPin,
+  Mic,
   RefreshCw,
   SendHorizontal,
   SkipBack,
   SkipForward,
   Sparkles,
+  Square,
   Zap,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { analyzeGame, buildCoachRequest, momentId, puzzlesFromAnalysis } from "@/lib/analyzer";
+import { analyzeGame, buildCoachRequest, getPlayerElo, momentId, puzzlesFromAnalysis } from "@/lib/analyzer";
 import { requestCoach, requestCoachChat } from "@/lib/coachClient";
 import {
   CLASS_COLOR,
@@ -570,8 +572,32 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
 
 type SubTab = "coach" | "moves" | "summary";
 
+interface SpeechRecognitionInstance {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionInstance;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionConstructor;
+    webkitSpeechRecognition?: SpeechRecognitionConstructor;
+  };
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+}
+
 function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: CoachResponse }) {
   const { game, moves } = analysis;
+  const playerElo = useMemo(() => getPlayerElo(game), [game]);
   // Auto-jump directly to the #1 critical mistake when a game analysis opens!
   const firstCriticalPly = analysis.critical[0]?.ply ?? -1;
   const [ply, setPly] = useState<number>(firstCriticalPly);
@@ -581,6 +607,23 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
 
+  // Web Speech API state for Voice Thought-Process Diagnosis ("Niyə bunu oynadın?")
+  const [speechSupported, setSpeechSupported] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const recognitionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const transcriptBufferRef = useRef("");
+
+  useEffect(() => {
+    setSpeechSupported(Boolean(getSpeechRecognitionCtor()));
+    return () => {
+      if (recognitionTimeoutRef.current) clearTimeout(recognitionTimeoutRef.current);
+      try {
+        recognitionRef.current?.abort();
+      } catch {}
+    };
+  }, []);
+
   useEffect(() => {
     setPly(analysis.critical[0]?.ply ?? -1);
   }, [analysis.gameId, analysis.critical]);
@@ -589,6 +632,13 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
     setChatMessages([]);
     setChatInput("");
     setChatLoading(false);
+    if (isListening) {
+      try {
+        recognitionRef.current?.abort();
+      } catch {}
+      setIsListening(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ply, analysis.gameId]);
 
   const cur: MoveAnalysis | undefined = ply >= 0 ? moves[ply] : undefined;
@@ -636,11 +686,28 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
 
   const activeChatMove: MoveAnalysis | undefined = cur ?? analysis.critical[0] ?? moves[0];
 
-  async function askCoachQuestion(questionText: string) {
+  // Dynamic Time & Luck Skepticism speech bubble text for the active move
+  const activeBubbleText = useMemo(() => {
+    if (cur && cur.color === game.userColor && !cur.isBook && !cur.isForcedRecapture && !cur.isOnlyMove) {
+      const isGood = cur.loss <= 25;
+      if (isGood && cur.timeSpent != null && cur.timeSpent < 2.5 && cur.phase !== "opening") {
+        return `Gediş güclüdür (${cur.san}), amma cəmi ${cur.timeSpent.toFixed(1)} saniyəyə oynadın — rəqibin cavabını həqiqətən hesabladın, yoxsa təsadüf oldu? Mikrofona toxun və nə düşündüyünü de.`;
+      }
+      if (isGood && cur.timeSpent != null && cur.timeSpent >= 12) {
+        return `Vaxt ayırdın (${Math.round(cur.timeSpent)}s), dəqiq hesabladın (${cur.san}). Kritik mövqedə tələsmədən ən güclü qərarı tapdın.`;
+      }
+      if (cur.timeSpent != null && cur.timeSpent > 60) {
+        return `Bu gedişə (${cur.san}) ${Math.round(cur.timeSpent)} saniyə sərf etdin — saat intizamını qoru ki, sonluqda vaxt qıtlığına düşməyəsən.`;
+      }
+    }
+    return coach?.mainLesson.replace(/^Oyunun əsas dərsi:\s*/i, "") ?? "";
+  }, [cur, game.userColor, coach]);
+
+  async function askCoachQuestion(questionText: string, mode: "chat" | "thought_diagnosis" = "chat") {
     const q = questionText.trim();
     if (!q || chatLoading) return;
 
-    const nextHistory: CoachChatMessage[] = [...chatMessages, { role: "user", text: q }];
+    const nextHistory: CoachChatMessage[] = [...chatMessages, { role: "user", text: q, mode }];
     setChatMessages(nextHistory);
     setChatInput("");
     setChatLoading(true);
@@ -648,28 +715,105 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
     try {
       const res = await requestCoachChat({
         fen: activeChatMove ? activeChatMove.fenBefore : boardFen,
+        playerElo,
         moveNumber: activeChatMove?.moveNumber,
         color: activeChatMove?.color ?? game.userColor,
         playedMove: activeChatMove?.san,
         bestMove: activeChatMove?.bestSan,
+        classification: activeChatMove?.classification,
         evalBefore: activeChatMove?.evalBefore,
         evalAfter: activeChatMove?.evalAfter,
         timeSpent: activeChatMove?.timeSpent,
+        clockRemaining: activeChatMove?.clockAfter,
+        mode,
         messages: nextHistory.slice(-4),
         question: q,
       });
-      setChatMessages((prev) => [...prev, { role: "assistant", text: res.answer }]);
+      setChatMessages((prev) => [...prev, { role: "assistant", text: res.answer, mode }]);
     } catch {
       setChatMessages((prev) => [
         ...prev,
         {
           role: "assistant",
           text: "• Bu mövqedə əvvəlcə rəqibin birbaşa təhdidlərini (şah, alış, hücum) yoxla.\n• Qayda: Namizəd gedişini oynamazdan əvvəl rəqibin ən güclü cavabını hesabla.",
+          mode,
         },
       ]);
     } finally {
       setChatLoading(false);
     }
+  }
+
+  function toggleVoiceRecording() {
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor || chatLoading) return;
+
+    if (isListening) {
+      if (recognitionTimeoutRef.current) clearTimeout(recognitionTimeoutRef.current);
+      try {
+        recognitionRef.current?.stop();
+      } catch {}
+      setIsListening(false);
+      return;
+    }
+
+    const startWithLang = (langs: string[], idx: number) => {
+      try {
+        const rec = new Ctor();
+        recognitionRef.current = rec;
+        rec.lang = langs[idx];
+        rec.continuous = false;
+        rec.interimResults = true;
+        transcriptBufferRef.current = "";
+        let retried = false;
+
+        rec.onresult = (event) => {
+          let combined = "";
+          for (let i = 0; i < event.results.length; i++) {
+            combined += event.results[i][0]?.transcript ?? "";
+          }
+          transcriptBufferRef.current = combined.trim();
+          setChatInput(combined.trim());
+        };
+
+        rec.onerror = (event) => {
+          if (
+            (event.error === "language-not-supported" || event.error === "service-not-allowed") &&
+            idx + 1 < langs.length
+          ) {
+            retried = true;
+            startWithLang(langs, idx + 1);
+            return;
+          }
+          setIsListening(false);
+        };
+
+        rec.onend = () => {
+          if (retried) return;
+          if (recognitionTimeoutRef.current) clearTimeout(recognitionTimeoutRef.current);
+          setIsListening(false);
+          const finalThought = transcriptBufferRef.current.trim();
+          if (finalThought) {
+            transcriptBufferRef.current = "";
+            askCoachQuestion(finalThought, "thought_diagnosis");
+          }
+        };
+
+        setIsListening(true);
+        rec.start();
+
+        if (recognitionTimeoutRef.current) clearTimeout(recognitionTimeoutRef.current);
+        recognitionTimeoutRef.current = setTimeout(() => {
+          try {
+            rec.stop();
+          } catch {}
+        }, 10_000);
+      } catch {
+        setIsListening(false);
+      }
+    };
+
+    startWithLang(["az-AZ", "tr-TR", "en-US"], 0);
   }
 
   return (
@@ -821,7 +965,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                         <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-[#A3D96C] ring-2 ring-[#302E2B]" />
                       </div>
                       <div className="flex-1 rounded-2xl rounded-tl-xs bg-[#3B3834] border border-white/[0.07] p-2.5 text-xs font-medium text-[#F3F1EC]">
-                        {renderFormattedMessage(coach.mainLesson.replace(/^Oyunun əsas dərsi:\s*/i, ""))}
+                        {renderFormattedMessage(activeBubbleText)}
                       </div>
                     </div>
 
@@ -832,7 +976,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                           key={qText}
                           type="button"
                           disabled={chatLoading}
-                          onClick={() => askCoachQuestion(qText)}
+                          onClick={() => askCoachQuestion(qText, "chat")}
                           className="rounded-xl bg-[#3B3834] hover:bg-[#47433F] border-b-2 border-[#22201E] active:translate-y-[1px] px-2.5 py-1.5 text-[11px] font-bold text-[#F3F1EC] transition-all disabled:opacity-45"
                         >
                           {qText}
@@ -855,6 +999,11 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                                   : "bg-[#262421] border border-white/[0.07] text-[#F3F1EC] rounded-bl-xs"
                               }`}
                             >
+                              {m.mode === "thought_diagnosis" && m.role === "user" && (
+                                <span className="block text-[10px] uppercase tracking-wider text-white/80 font-extrabold mb-0.5">
+                                  Sənin düşüncən:
+                                </span>
+                              )}
                               {m.role === "assistant" ? renderFormattedMessage(m.text) : m.text}
                             </div>
                           </div>
@@ -868,18 +1017,41 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                       </div>
                     )}
 
-                    {/* 1-Tap Coach Chat Input Bar */}
+                    {/* 1-Tap Coach Chat Input Bar + Voice Thought-Process Diagnosis Mic */}
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
-                        askCoachQuestion(chatInput);
+                        askCoachQuestion(chatInput, "chat");
                       }}
                       className="flex items-center gap-1.5"
                     >
+                      <button
+                        type="button"
+                        onClick={toggleVoiceRecording}
+                        disabled={!speechSupported || chatLoading}
+                        aria-label={isListening ? "Səsi dayandır" : "Niyə bunu oynadın? (Səslə izah et)"}
+                        title={
+                          !speechSupported
+                            ? "Səsli daxiletmə bu brauzerdə dəstəklənmir — fikrini mətnlə yaz"
+                            : isListening
+                              ? "Dayandırmaq və göndərmək üçün toxun"
+                              : "Niyə bunu oynadın? (5-10 san səslə izah et)"
+                        }
+                        className={`h-9 w-9 rounded-xl flex items-center justify-center transition-all shrink-0 ${
+                          isListening
+                            ? "bg-[#E05A47] text-white border-b-2 border-[#B33F2E] animate-pulse"
+                            : "bg-[#3B3834] hover:bg-[#47433F] text-[#F7B731] border-b-2 border-[#22201E] active:translate-y-[1px] disabled:opacity-35 disabled:pointer-events-none"
+                        }`}
+                      >
+                        {isListening ? <Square className="w-3.5 h-3.5 fill-current" /> : <Mic className="w-4 h-4" />}
+                      </button>
+
                       <input
                         value={chatInput}
                         onChange={(e) => setChatInput(e.target.value)}
-                        placeholder="Məşqçidən soruş..."
+                        placeholder={
+                          isListening ? "Dinlənilir: Niyə bunu oynadın?..." : "Niyə bunu oynadın? və ya sual ver..."
+                        }
                         disabled={chatLoading}
                         className="flex-1 h-9 rounded-xl bg-[#262421] border border-white/[0.08] px-3 text-xs text-[#F3F1EC] placeholder:text-[#858079] outline-none focus:border-[#81B64C] transition-colors"
                       />
@@ -894,10 +1066,13 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                     </form>
                   </div>
 
-                  {/* Critical Moment Cards (Tapping any card immediately updates the pinned board above!) */}
+                  {/* Critical & Timing Moment Cards */}
                   {analysis.critical.map((m) => {
                     const ex = coachById.get(momentId(analysis.gameId, m.ply));
                     const isSelected = ply === m.ply;
+                    const isGoodTimingMove = m.loss <= 25;
+                    const isFastGood = isGoodTimingMove && m.timeSpent != null && m.timeSpent < 2.5;
+                    const isThoughtfulGood = isGoodTimingMove && m.timeSpent != null && m.timeSpent >= 12;
                     return (
                       <div
                         key={m.ply}
@@ -915,32 +1090,53 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-mono-num text-xs font-extrabold flex items-center gap-1.5">
-                            <span className="text-[#F58273]">{moveLabel(m.moveNumber, m.color, m.san)}</span>
-                            <ArrowRight className="w-3.5 h-3.5 text-[#9E9992]" />
-                            <span className="text-[#A3D96C]">{m.bestSan}</span>
+                            {isGoodTimingMove ? (
+                              <span className="text-[#A3D96C]">{moveLabel(m.moveNumber, m.color, m.san)}</span>
+                            ) : (
+                              <>
+                                <span className="text-[#F58273]">{moveLabel(m.moveNumber, m.color, m.san)}</span>
+                                <ArrowRight className="w-3.5 h-3.5 text-[#9E9992]" />
+                                <span className="text-[#A3D96C]">{m.bestSan}</span>
+                              </>
+                            )}
                           </span>
                           <span className="flex items-center gap-1.5 shrink-0 font-mono-num">
-                            {m.rushed && (
+                            {m.timeSpent != null && (m.rushed || isGoodTimingMove || m.timeSpent > 60) && (
                               <Badge tone="yellow">
                                 <Flame className="w-3 h-3 text-[#F7B731] fill-current" />
                                 {fmtSec(m.timeSpent)}
                               </Badge>
                             )}
-                            <Badge tone={m.loss >= 300 ? "red" : "orange"}>
-                              {m.loss >= 300 ? "Kobud səhv" : "Səhv"}
-                            </Badge>
+                            {isGoodTimingMove ? (
+                              <Badge tone={isFastGood ? "yellow" : isThoughtfulGood ? "green" : "orange"}>
+                                {isFastGood ? "Təsadüf, yoxsa plan?" : isThoughtfulGood ? "Dəqiq hesablama" : "Saat intizamı"}
+                              </Badge>
+                            ) : (
+                              <Badge tone={m.loss >= 300 ? "red" : "orange"}>
+                                {m.loss >= 300 ? "Kobud səhv" : "Səhv"}
+                              </Badge>
+                            )}
                           </span>
                         </div>
                         {ex && (
                           <div className="text-xs space-y-1 text-[#D1CCC4] leading-relaxed pt-1 border-t border-white/[0.05]">
-                            <p>
-                              <span className="text-[#F58273] font-bold">Səhv: </span>
-                              {ex.whyBad}
-                            </p>
-                            <p>
-                              <span className="text-[#A3D96C] font-bold">Daha yaxşı: </span>
-                              {ex.whyBest}
-                            </p>
+                            {isGoodTimingMove ? (
+                              <p>
+                                <span className="text-[#FCD34D] font-bold">Məşqçi rəyi: </span>
+                                {ex.behavior || ex.whyBest}
+                              </p>
+                            ) : (
+                              <>
+                                <p>
+                                  <span className="text-[#F58273] font-bold">Səhv: </span>
+                                  {ex.whyBad}
+                                </p>
+                                <p>
+                                  <span className="text-[#A3D96C] font-bold">Daha yaxşı: </span>
+                                  {ex.whyBest}
+                                </p>
+                              </>
+                            )}
                           </div>
                         )}
                       </div>

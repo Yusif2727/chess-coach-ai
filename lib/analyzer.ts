@@ -285,17 +285,32 @@ export async function analyzeGame(game: GameSummary, onProgress: ProgressFn): Pr
     };
   });
 
-  // Top 3-5 critical moments (rushed errors + biggest eval drops)
+  // Top 3-5 critical & notable timing moments (rushed errors + biggest eval drops + notable fast/thoughtful good moves)
   let critical = mine
     .filter((m) => (m.loss >= RUSH_LOSS || m.rushed) && m.bestSan && !m.isBook)
     .sort((a, b) => Number(b.rushed) - Number(a.rushed) || b.loss - a.loss)
-    .slice(0, 5);
+    .slice(0, 4);
   if (critical.length < 3) {
     const extra = mine
       .filter((m) => m.loss >= 80 && m.bestSan && !m.isBook && !critical.includes(m))
       .sort((a, b) => b.loss - a.loss)
       .slice(0, 3 - critical.length);
     critical = [...critical, ...extra];
+  }
+  // Include 1 notable timing move (fast good move <2.5s, overthinking >60s, or thoughtful good move >=12s) so the coach can evaluate time/luck discipline
+  const notableTimingMove = mine.find(
+    (m) =>
+      !critical.includes(m) &&
+      !m.isBook &&
+      !m.isForcedRecapture &&
+      !m.isOnlyMove &&
+      m.timeSpent != null &&
+      ((m.loss <= 20 && m.timeSpent < 2.5 && m.phase !== "opening") ||
+        m.timeSpent > 60 ||
+        (m.loss <= 15 && m.timeSpent >= 12)),
+  );
+  if (notableTimingMove && critical.length < 5) {
+    critical.push(notableTimingMove);
   }
   critical.sort((a, b) => a.ply - b.ply);
 
@@ -317,9 +332,15 @@ export async function analyzeGame(game: GameSummary, onProgress: ProgressFn): Pr
 
 export const momentId = (gameId: string, ply: number) => `${gameId}-${ply}`;
 
+export function getPlayerElo(game: GameSummary): number {
+  const raw = game.userColor === "w" ? game.whiteElo : game.blackElo;
+  return raw && isFinite(raw) && raw > 100 ? raw : 1200;
+}
+
 export function buildCoachRequest(a: GameAnalysis, list: MoveAnalysis[] = a.critical): CoachRequest {
   return {
     userColor: a.game.userColor,
+    playerElo: getPlayerElo(a.game),
     opening: a.game.opening,
     outcome: a.game.outcome,
     timeControl: a.game.timeControl,
@@ -329,7 +350,7 @@ export function buildCoachRequest(a: GameAnalysis, list: MoveAnalysis[] = a.crit
       color: m.color,
       fen: m.fenBefore,
       playedMove: m.san,
-      bestMove: m.bestSan ?? "?",
+      bestMove: m.bestSan ?? m.san,
       evalBefore: m.evalBefore,
       evalAfter: m.evalAfter,
       evalDrop: m.loss,
@@ -337,6 +358,7 @@ export function buildCoachRequest(a: GameAnalysis, list: MoveAnalysis[] = a.crit
       clockRemainingSec: m.clockAfter,
       phase: m.phase,
       rushed: m.rushed,
+      classification: m.classification,
     })),
   };
 }

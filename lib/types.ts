@@ -120,10 +120,12 @@ export interface CoachMomentInput {
   clockRemainingSec: number | null;
   phase: Phase;
   rushed: boolean;
+  classification?: Classification;
 }
 
 export interface CoachRequest {
   userColor: Color;
+  playerElo?: number;
   opening?: string;
   outcome?: Outcome;
   timeControl?: string;
@@ -148,17 +150,22 @@ export interface CoachResponse {
 export interface CoachChatMessage {
   role: "user" | "assistant";
   text: string;
+  mode?: "chat" | "thought_diagnosis";
 }
 
 export interface CoachChatRequest {
   fen: string;
   moveNumber?: number;
   color?: Color;
+  playerElo?: number;
   playedMove?: string;
   bestMove?: string;
   evalBefore?: number;
   evalAfter?: number;
   timeSpent?: number | null;
+  clockRemaining?: number | null;
+  classification?: Classification;
+  mode?: "chat" | "thought_diagnosis";
   messages?: CoachChatMessage[];
   question: string;
 }
