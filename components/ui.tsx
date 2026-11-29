@@ -298,7 +298,7 @@ export function BottomSheet({
                 <button
                   type="button"
                   onClick={onClose}
-                  aria-label="Bağla"
+                  aria-label="Close"
                   className="h-8 w-8 rounded-xl bg-[#3B3834] hover:bg-[#47433F] text-[#B2ADA6] flex items-center justify-center transition-colors active:scale-95"
                 >
                   <X className="w-4 h-4" />

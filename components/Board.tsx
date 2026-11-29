@@ -32,6 +32,12 @@ const EMPTY_ARROWS: BoardArrow[] = [];
 const EMPTY_HIGHLIGHTS: Record<string, CSSProperties> = {};
 const DARK_SQUARE_STYLE: CSSProperties = { backgroundColor: "#739552" };
 const LIGHT_SQUARE_STYLE: CSSProperties = { backgroundColor: "#EBECD0" };
+const DRAGGING_PIECE_STYLE: CSSProperties = {
+  transform: "scale(1.06)",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+};
 
 function squareCoords(sq: string, orientation: "white" | "black"): { leftPct: number; topPct: number } | null {
   if (!sq || sq.length !== 2) return null;
@@ -212,11 +218,13 @@ const Board = memo(function Board({
 
   const badgePos = feedback ? squareCoords(feedback.square, orientation) : null;
 
+  // IMPORTANT: Use a plain <div> (NO permanent CSS transform!) so @dnd-kit's position:fixed DragOverlay
+  // stays 100% centered on the user's finger/cursor on mobile with zero offset across square borders.
   return (
-    <motion.div
-      animate={feedback?.type === "wrong" ? { x: [0, -7, 7, -4, 4, 0] } : { x: 0 }}
-      transition={{ duration: 0.32, ease: "easeInOut" }}
-      className="relative w-full aspect-square rounded-xl overflow-hidden shadow-lg shadow-black/45 touch-none select-none"
+    <div
+      className={`relative w-full aspect-square rounded-xl overflow-hidden shadow-lg shadow-black/45 touch-none select-none ${
+        feedback?.type === "wrong" ? "animate-board-shake" : ""
+      }`}
       style={{ touchAction: "none" }}
     >
       <Chessboard
@@ -226,26 +234,19 @@ const Board = memo(function Board({
           boardOrientation: orientation,
           showNotation: false,
           allowDragging: !!onMove,
+          allowDragOffBoard: false,
+          dragActivationDistance: 6,
           allowDrawingArrows: false,
-          animationDurationInMs: 200,
+          animationDurationInMs: 180,
           darkSquareStyle: DARK_SQUARE_STYLE,
           lightSquareStyle: LIGHT_SQUARE_STYLE,
+          draggingPieceStyle: DRAGGING_PIECE_STYLE,
           squareStyles,
           arrows: boardArrows,
           squareRenderer,
           canDragPiece: ({ piece }) => {
             if (!onMove || !game) return false;
             return piece.pieceType[0] === game.turn();
-          },
-          onPieceClick: ({ square, piece }) => {
-            if (!onMove || !game || !square) return;
-            if (selected && selected !== square && targets.includes(square)) {
-              tryMove(selected, square);
-              return;
-            }
-            if (piece.pieceType[0] === game.turn()) {
-              setSelected(square === selected ? null : square);
-            }
           },
           onPieceDrop: ({ sourceSquare, targetSquare }) => {
             if (!targetSquare) return false;
@@ -297,7 +298,7 @@ const Board = memo(function Board({
           </motion.div>
         )}
       </AnimatePresence>
-    </motion.div>
+    </div>
   );
 });
 

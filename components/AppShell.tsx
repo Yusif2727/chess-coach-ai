@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState, type ComponentType } from "react";
+import { COPY } from "@/lib/i18n";
 import { isSoundMuted, playChessSound, setSoundMuted } from "@/lib/sound";
 import AnalyzeTab from "./AnalyzeTab";
 import { StoreProvider, useStore } from "./store";
@@ -21,15 +22,14 @@ import { BottomSheet, Button, Skeleton, Spinner } from "./ui";
 
 function TabSkeleton() {
   return (
-    <div className="flex-1 min-h-0 p-4 space-y-3">
-      <Skeleton className="h-16 w-full rounded-2xl" />
+    <div className="flex-1 min-h-0 p-4 space-y-3 max-w-2xl mx-auto w-full">
+      <Skeleton className="h-14 w-full rounded-2xl" />
       <Skeleton className="h-64 w-full max-w-[360px] mx-auto rounded-2xl" />
       <Skeleton className="h-12 w-full rounded-2xl" />
     </div>
   );
 }
 
-// Lazy-load secondary tabs so initial `/` render stays minimal and fast
 const OpeningsTab = dynamic(() => import("./OpeningsTab"), {
   ssr: false,
   loading: () => <TabSkeleton />,
@@ -51,6 +51,8 @@ function Shell() {
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [muted, setMuted] = useState(false);
   const {
+    lang,
+    setLang,
     puzzles,
     usernames,
     switchAccount,
@@ -59,6 +61,7 @@ function Shell() {
     clearAccountErrors,
     hydrated,
   } = useStore();
+  const t = COPY[lang];
   const [cc, setCc] = useState("");
   const [li, setLi] = useState("");
   const pendingCount = puzzles.filter((p) => p.status !== "solved").length;
@@ -66,9 +69,7 @@ function Shell() {
   useEffect(() => {
     setMuted(isSoundMuted());
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {
-        /* ignore SW registration failure in dev/restricted contexts */
-      });
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
   }, []);
 
@@ -112,11 +113,11 @@ function Shell() {
     activeColor: string;
     badge?: number;
   }[] = [
-    { id: "analyze", label: "Analiz", Icon: Sparkles, activeColor: "text-[#81B64C]" },
-    { id: "openings", label: "Açılışlar", Icon: BookOpen, activeColor: "text-[#58B4EE]" },
+    { id: "analyze", label: t.tabs.analyze, Icon: Sparkles, activeColor: "text-[#81B64C]" },
+    { id: "openings", label: t.tabs.openings, Icon: BookOpen, activeColor: "text-[#58B4EE]" },
     {
       id: "train",
-      label: "Məşq",
+      label: t.tabs.train,
       Icon: Flame,
       activeColor: "text-[#F7B731]",
       badge: pendingCount > 0 ? pendingCount : undefined,
@@ -139,7 +140,7 @@ function Shell() {
   }
 
   return (
-    <div className="h-dvh w-full max-w-lg md:max-w-5xl mx-auto overflow-hidden flex flex-col bg-[#262421] text-[#F3F1EC]">
+    <div className="h-dvh w-full max-w-lg md:max-w-3xl lg:max-w-6xl mx-auto overflow-hidden flex flex-col bg-[#262421] text-[#F3F1EC] lg:border-x lg:border-white/[0.05]">
       {/* Global Account Error Toast */}
       <AnimatePresence>
         {accountErrors.length > 0 && (
@@ -156,7 +157,7 @@ function Shell() {
             <button
               type="button"
               onClick={clearAccountErrors}
-              aria-label="Bağla"
+              aria-label={t.close}
               className="h-6 w-6 rounded-lg bg-black/20 flex items-center justify-center shrink-0"
             >
               <X className="w-3.5 h-3.5" />
@@ -165,21 +166,80 @@ function Shell() {
         )}
       </AnimatePresence>
 
-      {/* Sticky Warm Tactile Header */}
-      <header className="sticky top-0 h-12 shrink-0 z-30 bg-[#302E2B]/95 backdrop-blur-xs border-b border-white/[0.06] px-3 md:px-5 flex items-center justify-between gap-2">
+      {/* Sticky Top Header (Mobile: Brand + Controls; Desktop lg+: Brand + Top Nav Bar + Controls) */}
+      <header className="sticky top-0 h-12 lg:h-14 shrink-0 z-30 bg-[#302E2B]/95 backdrop-blur-xs border-b border-white/[0.06] px-3 lg:px-6 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="h-7 w-7 rounded-xl bg-[#81B64C] border-b-2 border-[#5D8A33] text-white flex items-center justify-center shrink-0 shadow-xs">
+          <span className="h-7 w-7 lg:h-8 lg:w-8 rounded-xl bg-[#81B64C] border-b-2 border-[#5D8A33] text-white flex items-center justify-center shrink-0 shadow-xs">
             <Crown className="w-4 h-4" />
           </span>
-          <h1 className="text-sm font-extrabold tracking-tight text-[#F3F1EC] truncate">Şahmat Məşqçisi</h1>
+          <h1 className="text-sm lg:text-base font-extrabold tracking-tight text-[#F3F1EC] truncate">
+            {t.appName}
+          </h1>
         </div>
 
+        {/* Dedicated Desktop Top Navigation Bar (>= 1024px) */}
+        <nav
+          aria-label="Desktop navigation"
+          className="hidden lg:flex items-center gap-1 bg-[#262421] p-1 rounded-xl border border-white/[0.06]"
+        >
+          {navItems.map((item) => {
+            const active = tab === item.id;
+            const Icon = item.Icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => selectTab(item.id)}
+                className={`relative h-8 px-4 rounded-lg text-xs font-bold flex items-center gap-2 transition-colors ${
+                  active
+                    ? "bg-[#3B3834] text-[#F3F1EC] border-b-2 border-[#22201E] shadow-xs"
+                    : "text-[#9E9992] hover:text-[#F3F1EC] hover:bg-white/[0.04]"
+                }`}
+              >
+                <Icon className={`w-3.5 h-3.5 ${active ? item.activeColor : ""}`} />
+                <span>{item.label}</span>
+                {item.badge !== undefined && (
+                  <span className="min-w-4 h-4 rounded-full bg-[#F7B731] text-[#262421] text-[10px] font-extrabold font-mono-num flex items-center justify-center px-1">
+                    {item.badge > 99 ? "99+" : item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Right Controls: EN | AZ Switcher + Sound + Account */}
         <div className="flex items-center gap-1.5 shrink-0">
+          {/* Compact EN | AZ Language Toggle */}
+          <div
+            role="group"
+            aria-label="Language"
+            className="h-8 rounded-xl bg-[#262421] border border-white/[0.08] p-0.5 flex items-center"
+          >
+            {(["en", "az"] as const).map((code) => {
+              const active = lang === code;
+              return (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => setLang(code)}
+                  className={`h-full px-2 rounded-lg text-[10px] font-extrabold uppercase tracking-wider transition-all ${
+                    active
+                      ? "bg-[#81B64C] text-white shadow-xs"
+                      : "text-[#9E9992] hover:text-[#F3F1EC]"
+                  }`}
+                >
+                  {code}
+                </button>
+              );
+            })}
+          </div>
+
           <button
             type="button"
             onClick={handleToggleMute}
-            aria-label={muted ? "Səsi aç" : "Səsi bağla"}
-            title={muted ? "Səsi aç" : "Səsi bağla"}
+            aria-label={muted ? t.soundOn : t.soundOff}
+            title={muted ? t.soundOn : t.soundOff}
             className="h-8 w-8 rounded-xl bg-[#3B3834] border-b-2 border-[#22201E] text-[#B2ADA6] flex items-center justify-center transition-all active:translate-y-[1px]"
           >
             {muted ? (
@@ -200,14 +260,14 @@ function Shell() {
               ) : (
                 <UserCheck className="w-3.5 h-3.5 text-[#81B64C]" />
               )}
-              <span className="max-w-[120px] md:max-w-[180px] truncate">{activeAccountLabel}</span>
+              <span className="max-w-[96px] sm:max-w-[130px] lg:max-w-[170px] truncate">{activeAccountLabel}</span>
               <ChevronDown className="w-3 h-3 opacity-70" />
             </button>
           )}
         </div>
       </header>
 
-      {/* Main Content Area: Keep visited tabs mounted & toggle visibility via CSS for 0ms instant switching! */}
+      {/* Main Content Area: Persistent visited tabs toggled via CSS for 0ms instant switching */}
       <main className="flex-1 min-h-0 overflow-hidden relative flex flex-col">
         <div className={`flex-1 min-h-0 flex-col overflow-hidden ${tab === "analyze" ? "flex" : "hidden"}`}>
           <AnalyzeTab onOpenAccountModal={openAccountModal} />
@@ -224,10 +284,10 @@ function Shell() {
         )}
       </main>
 
-      {/* Warm Bottom Navigation */}
+      {/* Mobile-Only Bottom Navigation (< 1024px) */}
       <nav
-        aria-label="Əsas naviqasiya"
-        className="shrink-0 z-40 bg-[#302E2B] border-t border-white/[0.06] pb-safe"
+        aria-label="Mobile navigation"
+        className="lg:hidden shrink-0 z-40 bg-[#302E2B] border-t border-white/[0.06] pb-safe"
       >
         <div className="max-w-lg mx-auto grid grid-cols-3 h-13">
           {navItems.map((item) => {
@@ -268,41 +328,39 @@ function Shell() {
       <BottomSheet
         open={accountModalOpen}
         onClose={() => setAccountModalOpen(false)}
-        title="Şahmat Hesabını Dəyiş"
+        title={t.accountModalTitle}
         icon={<UserCheck className="w-5 h-5 text-[#81B64C]" />}
       >
         <form className="space-y-4" onSubmit={handleSaveAccounts}>
-          <p className="text-xs text-[#B2ADA6] leading-relaxed">
-            Yeni istifadəçi adı daxil etdikdə əvvəlki oyunlar təmizlənir və yeni hesabın son oyunu dərhal təhlil edilir.
-          </p>
+          <p className="text-xs text-[#B2ADA6] leading-relaxed">{t.accountModalDesc}</p>
           <label className="block">
-            <span className="text-xs font-bold text-[#D1CCC4]">Chess.com istifadəçi adı</span>
+            <span className="text-xs font-bold text-[#D1CCC4]">{t.chesscomLabel}</span>
             <input
               value={cc}
               onChange={(e) => setCc(e.target.value)}
               autoCapitalize="none"
               autoCorrect="off"
-              placeholder="məs. hikaru"
+              placeholder={t.chesscomPlaceholder}
               className="mt-1.5 w-full rounded-xl bg-[#262421] border border-white/[0.1] px-3.5 py-3 text-sm text-[#F3F1EC] placeholder:text-[#75706A] outline-none focus:border-[#81B64C] transition-colors"
             />
           </label>
           <label className="block">
-            <span className="text-xs font-bold text-[#D1CCC4]">Lichess istifadəçi adı</span>
+            <span className="text-xs font-bold text-[#D1CCC4]">{t.lichessLabel}</span>
             <input
               value={li}
               onChange={(e) => setLi(e.target.value)}
               autoCapitalize="none"
               autoCorrect="off"
-              placeholder="məs. DrNykterstein"
+              placeholder={t.lichessPlaceholder}
               className="mt-1.5 w-full rounded-xl bg-[#262421] border border-white/[0.1] px-3.5 py-3 text-sm text-[#F3F1EC] placeholder:text-[#75706A] outline-none focus:border-[#81B64C] transition-colors"
             />
           </label>
           <div className="pt-1 flex gap-2.5">
             <Button type="button" variant="secondary" className="flex-1" onClick={() => setAccountModalOpen(false)}>
-              Ləğv et
+              {t.cancel}
             </Button>
             <Button type="submit" className="flex-1">
-              Yadda saxla
+              {t.save}
             </Button>
           </div>
         </form>

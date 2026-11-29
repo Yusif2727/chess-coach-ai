@@ -2,21 +2,25 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { validateAndEnrichPuzzle } from "@/lib/analyzer";
 import { clearGamesMemoryCache, fetchAllGames } from "@/lib/fetchGames";
+import { COPY, DEFAULT_LANG } from "@/lib/i18n";
 import { KEYS, load, save } from "@/lib/storage";
-import type { CoachResponse, GameAnalysis, GameSummary, Puzzle } from "@/lib/types";
+import type { CoachResponse, GameAnalysis, GameSummary, Lang, Puzzle } from "@/lib/types";
 
 export interface Usernames {
   chesscom: string;
   lichess: string;
 }
 
-interface StoredAnalysis {
+export interface StoredAnalysis {
   analysis: GameAnalysis;
   coach?: CoachResponse;
+  coachLang?: Lang;
 }
 
 interface Store {
   hydrated: boolean;
+  lang: Lang;
+  setLang: (l: Lang) => void;
   usernames: Usernames;
   setUsernames: (u: Usernames) => void;
   switchAccount: (u: Usernames) => Promise<GameSummary[]>;
@@ -35,6 +39,8 @@ interface Store {
   updatePuzzle: (id: string, patch: Partial<Puzzle>) => void;
   removePuzzle: (id: string) => void;
   attachExplanations: (coach: CoachResponse) => void;
+  pendingAnalyzeGame: GameSummary | null;
+  queueAnalyzeGame: (g: GameSummary | null) => void;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -42,6 +48,7 @@ const GAMES_STORAGE_TTL_MS = 5 * 60 * 1000;
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
+  const [lang, setLangState] = useState<Lang>(DEFAULT_LANG);
   const [usernames, setUsernamesState] = useState<Usernames>({ chesscom: "", lichess: "" });
   const [games, setGamesState] = useState<GameSummary[]>([]);
   const [current, setCurrentState] = useState<StoredAnalysis | null>(null);
@@ -50,10 +57,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [loadingGames, setLoadingGames] = useState(false);
   const [accountErrors, setAccountErrors] = useState<string[]>([]);
   const [accountVersion, setAccountVersion] = useState(0);
+  const [pendingAnalyzeGame, setPendingAnalyzeGame] = useState<GameSummary | null>(null);
   const fetchIdRef = useRef(0);
   const gamesFetchedAtRef = useRef<number>(0);
 
   useEffect(() => {
+    const savedLang = load<Lang>(KEYS.lang, DEFAULT_LANG);
+    const validLang: Lang = savedLang === "az" ? "az" : "en";
+    setLangState(validLang);
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = validLang;
+    }
+
     const savedNames = load(KEYS.usernames, { chesscom: "", lichess: "" });
     const savedGames = load<GameSummary[]>(KEYS.games, []);
     const meta = load<{ fetchedAt?: number }>(KEYS.gamesMeta, {});
@@ -67,12 +82,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const latest = Object.values(c).sort((a, b) => b.analysis.analyzedAt - a.analysis.analyzedAt)[0];
     if (latest) setCurrentState(latest);
 
-    // Render cached puzzles immediately without blocking initial hydration on synchronous chess.js validation
     const storedPuzzles = load<Puzzle[]>(KEYS.puzzles, []);
     setPuzzles(storedPuzzles);
     setHydrated(true);
 
-    // Defer puzzle validation/sanitization off the critical initial paint
     if (storedPuzzles.length > 0) {
       const needsValidation = storedPuzzles.some(
         (p) =>
@@ -93,7 +106,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    // Only fetch games on initial load if usernames exist AND we have no cached games yet
     if ((savedNames.chesscom || savedNames.lichess) && savedGames.length === 0) {
       const reqId = ++fetchIdRef.current;
       setLoadingGames(true);
@@ -109,6 +121,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         .finally(() => {
           if (reqId === fetchIdRef.current) setLoadingGames(false);
         });
+    }
+  }, []);
+
+  const setLang = useCallback((next: Lang) => {
+    setLangState(next);
+    save(KEYS.lang, next);
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = next;
     }
   }, []);
 
@@ -146,7 +166,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         save(KEYS.games, []);
         return [];
       }
-      // Serve cached localStorage/in-memory games instantly if fresh and not manually forced
       if (
         !force &&
         !targetNames &&
@@ -168,7 +187,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (errors.length > 0) {
           setAccountErrors(errors);
         } else if (list.length === 0) {
-          setAccountErrors(["Bu hesabda son oyun tapılmadı"]);
+          setAccountErrors([COPY[lang].errNoGames]);
         }
         return list;
       } finally {
@@ -177,7 +196,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [usernames, games],
+    [usernames, games, lang],
   );
 
   const switchAccount = useCallback(
@@ -190,7 +209,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       clearGamesMemoryCache();
       gamesFetchedAtRef.current = 0;
 
-      // 1. Immediately clear all cached and in-memory state for the previous account
       setGamesState([]);
       save(KEYS.games, []);
       save(KEYS.gamesMeta, { fetchedAt: 0 });
@@ -202,11 +220,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setAccountErrors([]);
       setAccountVersion((v) => v + 1);
 
-      // 2. Persist new usernames
       setUsernamesState(clean);
       save(KEYS.usernames, clean);
 
-      // 3. Immediately fetch fresh games for the new account(s)
       if (!clean.chesscom && !clean.lichess) {
         return [];
       }
@@ -251,9 +267,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setPuzzles((prev) => persistPuzzles(prev.map((p) => (map.has(p.id) ? { ...p, explanation: map.get(p.id) } : p))));
   }, []);
 
+  const queueAnalyzeGame = useCallback((g: GameSummary | null) => {
+    setPendingAnalyzeGame(g);
+  }, []);
+
   const value = useMemo<Store>(
     () => ({
       hydrated,
+      lang,
+      setLang,
       usernames,
       setUsernames,
       switchAccount,
@@ -272,9 +294,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       updatePuzzle,
       removePuzzle,
       attachExplanations,
+      pendingAnalyzeGame,
+      queueAnalyzeGame,
     }),
     [
       hydrated,
+      lang,
+      setLang,
       usernames,
       setUsernames,
       switchAccount,
@@ -293,6 +319,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       updatePuzzle,
       removePuzzle,
       attachExplanations,
+      pendingAnalyzeGame,
+      queueAnalyzeGame,
     ],
   );
 

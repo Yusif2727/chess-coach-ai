@@ -1,4 +1,5 @@
-export type Platform = "chesscom" | "lichess";
+export type Lang = "en" | "az";
+export type Platform = "chesscom" | "lichess" | "bot";
 export type Color = "w" | "b";
 export type Outcome = "win" | "loss" | "draw";
 export type Phase = "opening" | "middlegame" | "endgame";
@@ -143,6 +144,7 @@ export interface CoachMomentInput {
 }
 
 export interface CoachRequest {
+  lang?: Lang;
   userColor: Color;
   playerElo?: number;
   opening?: string;
@@ -173,6 +175,7 @@ export interface CoachChatMessage {
 }
 
 export interface CoachChatRequest {
+  lang?: Lang;
   fen: string;
   moveNumber?: number;
   color?: Color;

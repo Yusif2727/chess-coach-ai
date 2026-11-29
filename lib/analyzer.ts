@@ -8,6 +8,7 @@ import type {
   Deviation,
   GameAnalysis,
   GameSummary,
+  Lang,
   MoveAnalysis,
   Phase,
   PhaseStat,
@@ -20,6 +21,7 @@ import type {
 } from "./types";
 import { parsePgnTiming } from "./clock";
 import { explorerMasters, scoreForMover, totalGames } from "./explorer";
+import { COPY } from "./i18n";
 
 export const RUSH_SECONDS = 3;
 export const RUSH_LOSS = 150;
@@ -586,6 +588,7 @@ async function verifyAndBuildPuzzles(
   game: GameSummary,
   moves: MoveAnalysis[],
   onProgress?: ProgressFn,
+  lang: Lang = "en",
 ): Promise<Puzzle[]> {
   const userColor = game.userColor;
   const opp = userColor === "w" ? game.black : game.white;
@@ -622,7 +625,7 @@ async function verifyAndBuildPuzzles(
     const m = candidates[i];
     onProgress?.(
       92 + Math.round(((i + 1) / candidates.length) * 7),
-      `Taktiki tapşırıq yoxlanılır (${i + 1}/${candidates.length})…`,
+      COPY[lang].progVerifyPuzzle(i + 1, candidates.length),
     );
 
     // 1. Validate position in chess.js
@@ -745,22 +748,72 @@ async function verifyAndBuildPuzzles(
 
 export type ProgressFn = (pct: number, label: string) => void;
 
-export async function analyzeGame(game: GameSummary, onProgress: ProgressFn): Promise<GameAnalysis> {
+/** Returns a crisp localized 2-sentence explanation for any puzzle based on active language (`en` | `az`). */
+export function getLocalizedPuzzleNotes(
+  puzzle: Puzzle,
+  lang: Lang,
+): { whyBad: string; whyBest: string } {
+  const drop = (puzzle.loss / 100).toFixed(1);
+  const pvText = puzzle.pvSan && puzzle.pvSan.length > 1 ? ` (${puzzle.pvSan.slice(0, 3).join(" → ")})` : "";
+  if (lang === "az") {
+    if (puzzle.explanation?.whyBad && puzzle.explanation?.whyBest) {
+      return { whyBad: puzzle.explanation.whyBad, whyBest: puzzle.explanation.whyBest };
+    }
+    return {
+      whyBad: `Oyunda oynadığın ${puzzle.playedSan} gedişi təşəbbüsü rəqibə verdi (-${drop} piyada itkisi).`,
+      whyBest: `${puzzle.bestSan}! bu mövqedə ən kəskin taktiki həlldir${pvText}.`,
+    };
+  }
+
+  // English tactical explanation based on detected motif
+  const theme = puzzle.theme ?? "tactical_strike";
+  const whyBadByTheme: Record<TacticalTheme, string> = {
+    back_rank_mate: `Playing ${puzzle.playedSan} missed a decisive back-rank mating attack.`,
+    mate_attack: `Playing ${puzzle.playedSan} missed a forced checkmating sequence.`,
+    fork: `${puzzle.playedSan} missed a tactical fork (-${drop} pawns).`,
+    hanging_piece: `Playing ${puzzle.playedSan} left an undefended enemy piece unpunished (-${drop} pawns).`,
+    discovered_attack: `${puzzle.playedSan} overlooked a powerful discovered attack (-${drop} pawns).`,
+    pin_skewer: `${puzzle.playedSan} missed a tactical pin/skewer along an open line (-${drop} pawns).`,
+    defensive_resource: `Playing ${puzzle.playedSan} left a critical threat unanswered (-${drop} pawns).`,
+    tactical_strike: `Playing ${puzzle.playedSan} surrendered the initiative (-${drop} pawns).`,
+  };
+  const whyBestByTheme: Record<TacticalTheme, string> = {
+    back_rank_mate: `${puzzle.bestSan}! exploits the opponent's trapped back-rank king for a winning mate attack${pvText}.`,
+    mate_attack: `${puzzle.bestSan}! launches a forcing sequence of checks leading to checkmate${pvText}.`,
+    fork: `${puzzle.bestSan}! hits two high-value targets at once to win material${pvText}.`,
+    hanging_piece: `${puzzle.bestSan}! immediately punishes the loose piece for a clean material gain${pvText}.`,
+    discovered_attack: `${puzzle.bestSan}! clears the line to unleash a decisive discovered attack${pvText}.`,
+    pin_skewer: `${puzzle.bestSan}! pins or skewers aligned enemy pieces to force material loss${pvText}.`,
+    defensive_resource: `${puzzle.bestSan}! parries the direct threat while keeping your pieces active${pvText}.`,
+    tactical_strike: `${puzzle.bestSan}! is the sharpest turning-point resource, seizing decisive pressure${pvText}.`,
+  };
+  return {
+    whyBad: whyBadByTheme[theme],
+    whyBest: whyBestByTheme[theme],
+  };
+}
+
+export async function analyzeGame(
+  game: GameSummary,
+  onProgress: ProgressFn,
+  lang: Lang = "en",
+): Promise<GameAnalysis> {
+  const t = COPY[lang];
   const chess = new Chess();
   try {
     chess.loadPgn(game.pgn);
   } catch {
-    throw new Error("PGN oxunmadı");
+    throw new Error(t.errBadPgn);
   }
   const hist = chess.history({ verbose: true });
   const n = hist.length;
-  if (n === 0) throw new Error("Oyunda gediş yoxdur");
+  if (n === 0) throw new Error(t.errNoMoves);
   const userColor = game.userColor;
   const timing = parsePgnTiming(game.pgn, n);
 
-  onProgress(2, "Nəzəriyyə yoxlanılır…");
+  onProgress(2, t.progTheory);
   const { deviation, bookUntil } = await findDeviation(hist, userColor, game, (i) =>
-    onProgress(2 + Math.round((i / 30) * 8), "Nəzəriyyə yoxlanılır…"),
+    onProgress(2 + Math.round((i / 30) * 8), t.progTheory),
   );
 
   // Evaluate every position (start + after each ply) — Stockfish engine module loaded lazily on demand
@@ -774,7 +827,7 @@ export async function analyzeGame(game: GameSummary, onProgress: ProgressFn): Pr
   let cloudHits = 0;
   let engineHits = 0;
   for (let i = 0; i < fens.length; i++) {
-    onProgress(10 + Math.round((i / fens.length) * 80), `Mövqe ${i + 1}/${fens.length} analiz edilir…`);
+    onProgress(10 + Math.round((i / fens.length) * 80), t.progPosition(i + 1, fens.length));
     const fen = fens[i];
     let ev = terminalEval(fen);
     if (!ev && cloudMisses < 2) {
@@ -896,9 +949,9 @@ export async function analyzeGame(game: GameSummary, onProgress: ProgressFn): Pr
   critical.sort((a, b) => a.ply - b.ply);
 
   // Verify tactical puzzles with MultiPV >= 2 and detect tactical themes
-  const puzzles = await verifyAndBuildPuzzles(game.id, game, moves, onProgress);
+  const puzzles = await verifyAndBuildPuzzles(game.id, game, moves, onProgress, lang);
 
-  onProgress(100, "Hazırdır");
+  onProgress(100, t.progReady);
   return {
     gameId: game.id,
     game,
@@ -922,8 +975,13 @@ export function getPlayerElo(game: GameSummary): number {
   return raw && isFinite(raw) && raw > 100 ? raw : 1200;
 }
 
-export function buildCoachRequest(a: GameAnalysis, list: MoveAnalysis[] = a.critical): CoachRequest {
+export function buildCoachRequest(
+  a: GameAnalysis,
+  list: MoveAnalysis[] = a.critical,
+  lang: Lang = "en",
+): CoachRequest {
   return {
+    lang,
     userColor: a.game.userColor,
     playerElo: getPlayerElo(a.game),
     opening: a.game.opening,

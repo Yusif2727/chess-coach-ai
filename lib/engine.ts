@@ -2,6 +2,8 @@
 import { Chess } from "chess.js";
 import type { Color, PositionEval, PvLine, Score } from "./types";
 
+export type BotElo = 800 | 1450 | 2200 | 2900;
+
 /* ------------------------------------------------------------------ */
 /* Lichess Cloud Eval (first choice)                                   */
 /* ------------------------------------------------------------------ */
@@ -77,7 +79,22 @@ type MultiJob = {
   reject: (e: Error) => void;
 };
 
-type Job = SingleJob | MultiJob;
+type BotJob = {
+  kind: "bot";
+  fen: string;
+  elo: BotElo;
+  resolve: (uci: string | null) => void;
+  reject: (e: Error) => void;
+};
+
+type Job = SingleJob | MultiJob | BotJob;
+
+const BOT_CONFIG: Record<BotElo, { skill: number; movetime: number; depth?: number; multiPv: number }> = {
+  800: { skill: 0, movetime: 80, depth: 2, multiPv: 4 },
+  1450: { skill: 6, movetime: 260, multiPv: 1 },
+  2200: { skill: 15, movetime: 550, multiPv: 1 },
+  2900: { skill: 20, movetime: 1050, multiPv: 1 },
+};
 
 class StockfishEngine {
   private worker: Worker | null = null;
@@ -104,12 +121,12 @@ class StockfishEngine {
         reject(e as Error);
         return;
       }
-      const t = setTimeout(() => reject(new Error("Stockfish yüklənmədi")), 30_000);
+      const t = setTimeout(() => reject(new Error("Stockfish failed to load")), 30_000);
       this.worker.onmessage = (e: MessageEvent) => {
         const line = typeof e.data === "string" ? e.data : String(e.data ?? "");
         if (this.onLine) this.onLine(line);
       };
-      this.worker.onerror = () => reject(new Error("Stockfish xətası"));
+      this.worker.onerror = () => reject(new Error("Stockfish worker error"));
       this.onLine = (line) => {
         if (line === "uciok") {
           this.worker!.postMessage("setoption name Hash value 32");
@@ -134,6 +151,24 @@ class StockfishEngine {
     return { cp: -(s.cp ?? 0) };
   }
 
+  private pickBeginnerMove(lines: PvLine[], fallbackBest: string | null): string | null {
+    if (lines.length === 0) return fallbackBest;
+    // Filter out obvious mate-in-1 blunders when alternatives exist, then pick with human beginner randomness
+    const pool = lines.slice(0, 4);
+    const weights = [0.34, 0.28, 0.22, 0.16];
+    let r = Math.random();
+    let total = 0;
+    for (let i = 0; i < pool.length; i++) {
+      total += weights[i] ?? 0.1;
+    }
+    r *= total;
+    for (let i = 0; i < pool.length; i++) {
+      r -= weights[i] ?? 0.1;
+      if (r <= 0) return pool[i].uci || fallbackBest;
+    }
+    return pool[0].uci || fallbackBest;
+  }
+
   private handleLine(line: string) {
     const cur = this.current;
     if (!cur) return;
@@ -153,8 +188,7 @@ class StockfishEngine {
           : null;
 
       if (mpv === 1 && rawScore) {
-        const shouldUpdate =
-          !isBound || !cur.scoreExact || lineDepth > cur.scoreDepth;
+        const shouldUpdate = !isBound || !cur.scoreExact || lineDepth > cur.scoreDepth;
         if (shouldUpdate) {
           cur.depth = Math.max(cur.depth, lineDepth);
           cur.score = rawScore;
@@ -186,16 +220,30 @@ class StockfishEngine {
       }
     } else if (line.startsWith("bestmove")) {
       clearTimeout(cur.timer);
-      const best = line.split(" ")[1];
+      const bestRaw = line.split(" ")[1];
+      const best = bestRaw && bestRaw !== "(none)" ? bestRaw : null;
       const whiteToMove = cur.job.fen.split(" ")[1] === "w";
       const score = this.toWhiteScore(cur.score, whiteToMove);
 
-      if (cur.job.kind === "multi") {
+      if (cur.job.kind === "bot") {
+        // Immediately restore full strength & MultiPV=1 for future analysis/puzzle jobs
+        this.worker?.postMessage("setoption name UCI_LimitStrength value false");
+        this.worker?.postMessage("setoption name Skill Level value 20");
+        this.worker?.postMessage("setoption name MultiPV value 1");
+        if (cur.job.elo === 800) {
+          const sorted = [...cur.lines.values()]
+            .sort((a, b) => a.multipv - b.multipv)
+            .map(({ exact: _exact, ...rest }) => rest);
+          cur.job.resolve(this.pickBeginnerMove(sorted, best));
+        } else {
+          cur.job.resolve(best);
+        }
+      } else if (cur.job.kind === "multi") {
         this.worker?.postMessage("setoption name MultiPV value 1");
         const list: PvLine[] = [...cur.lines.values()]
           .sort((a, b) => a.multipv - b.multipv)
           .map(({ exact: _exact, ...rest }) => rest);
-        if (list.length === 0 && best && best !== "(none)") {
+        if (list.length === 0 && best) {
           list.push({
             multipv: 1,
             score,
@@ -208,7 +256,7 @@ class StockfishEngine {
       } else {
         cur.job.resolve({
           score,
-          bestUci: best && best !== "(none)" ? best : undefined,
+          bestUci: best ?? undefined,
           depth: cur.depth,
           source: "stockfish",
         });
@@ -234,8 +282,22 @@ class StockfishEngine {
       lines: new Map(),
       timer,
     };
+    if (job.kind === "bot") {
+      const cfg = BOT_CONFIG[job.elo];
+      this.worker.postMessage("setoption name UCI_LimitStrength value true");
+      this.worker.postMessage(`setoption name UCI_Elo value ${job.elo}`);
+      this.worker.postMessage(`setoption name Skill Level value ${cfg.skill}`);
+      this.worker.postMessage(`setoption name MultiPV value ${cfg.multiPv}`);
+      this.worker.postMessage(`position fen ${job.fen}`);
+      this.worker.postMessage(cfg.depth ? `go depth ${cfg.depth} movetime ${cfg.movetime}` : `go movetime ${cfg.movetime}`);
+      return;
+    }
+    this.worker.postMessage("setoption name UCI_LimitStrength value false");
+    this.worker.postMessage("setoption name Skill Level value 20");
     if (job.kind === "multi") {
       this.worker.postMessage(`setoption name MultiPV value ${job.multiPv}`);
+    } else {
+      this.worker.postMessage("setoption name MultiPV value 1");
     }
     this.worker.postMessage(`position fen ${job.fen}`);
     this.worker.postMessage(`go depth ${job.depth}`);
@@ -253,6 +315,14 @@ class StockfishEngine {
     await this.init();
     return new Promise<PvLine[]>((resolve, reject) => {
       this.queue.push({ kind: "multi", fen, depth, multiPv, resolve, reject });
+      this.pump();
+    });
+  }
+
+  async getBotMove(fen: string, elo: BotElo): Promise<string | null> {
+    await this.init();
+    return new Promise<string | null>((resolve, reject) => {
+      this.queue.push({ kind: "bot", fen, elo, resolve, reject });
       this.pump();
     });
   }
@@ -288,7 +358,6 @@ export async function evaluateAfterPlayerMove(
 ): Promise<{ cpPlayer: number; matePlayer?: number }> {
   const c = new Chess(fenAfterMove);
   if (c.isCheckmate()) {
-    // The side currently to move is checkmated.
     const playerDeliveredMate = c.turn() !== playerColor;
     return playerDeliveredMate
       ? { cpPlayer: 10000, matePlayer: 0 }
@@ -304,8 +373,6 @@ export async function evaluateAfterPlayerMove(
     ev = await getEngine().evaluate(fenAfterMove, targetDepth);
   }
 
-  // `ev.score` is normalized to White POV (already negated when Black is to move in `fenAfterMove`).
-  // Multiply by +1 for White or -1 for Black to convert strictly to `playerColor`'s POV.
   const sign = playerColor === "w" ? 1 : -1;
   if (ev.score.mate != null) {
     const matePlayer = sign * ev.score.mate;

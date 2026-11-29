@@ -16,14 +16,14 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Şahmat Məşqçisi",
-  description: "Oyun sonrası şahmat analizi, tələsik səhv detektoru, açılış məsləhətçisi və AI məşqçi.",
-  applicationName: "Şahmat Məşqçisi",
+  title: "Chess Coach AI",
+  description: "Post-game chess analysis, rushed-error detector, opening advisor, tactical drills, bot sparring, and AI coaching.",
+  applicationName: "Chess Coach",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Şahmat AI",
+    title: "Chess Coach",
   },
   icons: {
     icon: [
@@ -45,7 +45,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="az" className={`dark ${inter.variable} ${jetbrainsMono.variable}`}>
+    <html lang="en" className={`dark ${inter.variable} ${jetbrainsMono.variable}`}>
       <body className="bg-[#262421] text-[#F3F1EC] antialiased h-dvh overflow-hidden">{children}</body>
     </html>
   );

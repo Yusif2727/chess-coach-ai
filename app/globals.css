@@ -36,6 +36,10 @@ body {
 }
 
 /* Pieces fill ~88% of each square centered cleanly above z-0 edge coordinates */
+[data-square] {
+  touch-action: none;
+}
+
 [data-square] > div > div {
   width: 100%;
   height: 100%;
@@ -52,6 +56,18 @@ body {
 [data-square] [data-piece] > svg {
   width: 88% !important;
   height: 88% !important;
+}
+
+@keyframes board-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+
+.animate-board-shake {
+  animation: board-shake 0.3s ease-in-out;
 }
 
 @keyframes shimmer {

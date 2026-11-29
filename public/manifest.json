@@ -1,14 +1,14 @@
 {
-  "name": "Şahmat Məşqçisi AI",
-  "short_name": "Şahmat AI",
-  "description": "Oyun sonrası şahmat analizi, tələsik səhv detektoru, açılış məsləhətçisi və AI məşqçi.",
+  "name": "Chess Coach AI",
+  "short_name": "Chess Coach",
+  "description": "Post-game chess analysis, rushed-error detector, opening advisor, tactical drills, bot play, and AI coaching.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#262421",
   "theme_color": "#262421",
-  "lang": "az",
+  "lang": "en",
   "icons": [
     {
       "src": "/icons/icon-192.png",
