@@ -67,6 +67,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setLangState(validLang);
     if (typeof document !== "undefined") {
       document.documentElement.lang = validLang;
+      document.title = validLang === "en" ? "Chess Coach AI" : "Şahmat Məşqçisi AI";
     }
 
     const savedNames = load(KEYS.usernames, { chesscom: "", lichess: "" });
@@ -109,7 +110,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if ((savedNames.chesscom || savedNames.lichess) && savedGames.length === 0) {
       const reqId = ++fetchIdRef.current;
       setLoadingGames(true);
-      fetchAllGames(savedNames)
+      fetchAllGames(savedNames, { lang: validLang })
         .then(({ games: list, errors }) => {
           if (reqId !== fetchIdRef.current) return;
           setGamesState(list);
@@ -129,6 +130,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     save(KEYS.lang, next);
     if (typeof document !== "undefined") {
       document.documentElement.lang = next;
+      document.title = next === "en" ? "Chess Coach AI" : "Şahmat Məşqçisi AI";
     }
   }, []);
 
@@ -178,7 +180,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setLoadingGames(true);
       setAccountErrors([]);
       try {
-        const { games: list, errors } = await fetchAllGames(n, { force });
+        const { games: list, errors } = await fetchAllGames(n, { force, lang });
         if (reqId !== fetchIdRef.current) return list;
         setGamesState(list);
         save(KEYS.games, list);

@@ -84,10 +84,14 @@ export default function OpeningsTab({
     );
   }
 
-  const weakest = (color: "w" | "b") =>
-    stats.rows.filter((r) => r.color === color && r.games >= 2).sort((a, b) => a.score - b.score)[0];
-  const best = (color: "w" | "b") =>
-    stats.rows.filter((r) => r.color === color && r.games >= 2).sort((a, b) => b.score - a.score)[0];
+  const weakest = (color: "w" | "b") => {
+    const multi = stats.rows.filter((r) => r.color === color && r.games >= 2).sort((a, b) => a.score - b.score)[0];
+    return multi ?? stats.rows.filter((r) => r.color === color).sort((a, b) => a.score - b.score)[0];
+  };
+  const best = (color: "w" | "b") => {
+    const multi = stats.rows.filter((r) => r.color === color && r.games >= 2).sort((a, b) => b.score - a.score)[0];
+    return multi ?? stats.rows.filter((r) => r.color === color).sort((a, b) => b.score - a.score)[0];
+  };
 
   const colorCards = (
     <div className="grid grid-cols-2 gap-2">

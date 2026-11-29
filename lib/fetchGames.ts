@@ -1,4 +1,4 @@
-import type { Color, GameSummary, Outcome } from "./types";
+import type { Color, GameSummary, Lang, Outcome } from "./types";
 import { HttpError, smartFetch } from "./net";
 
 const MAX_GAMES = 20;
@@ -46,7 +46,7 @@ interface ChessComGame {
   black: ChessComPlayer;
 }
 
-export async function fetchChessCom(username: string): Promise<GameSummary[]> {
+export async function fetchChessCom(username: string, lang: Lang = "en"): Promise<GameSummary[]> {
   const u = username.trim().toLowerCase();
   if (!u) return [];
   let archives: string[];
@@ -54,8 +54,16 @@ export async function fetchChessCom(username: string): Promise<GameSummary[]> {
     const r = await smartFetch(`https://api.chess.com/pub/player/${encodeURIComponent(u)}/games/archives`);
     archives = ((await r.json()) as { archives: string[] }).archives ?? [];
   } catch (e) {
-    if (e instanceof HttpError && e.status === 404) throw new Error(`Chess.com-da "${username}" istifadəçisi tapılmadı`);
-    throw new Error("Chess.com oyunlarını yükləmək alınmadı");
+    if (e instanceof HttpError && e.status === 404) {
+      throw new Error(
+        lang === "en"
+          ? `User "${username}" was not found on Chess.com`
+          : `Chess.com-da "${username}" istifadəçisi tapılmadı`,
+      );
+    }
+    throw new Error(
+      lang === "en" ? "Could not load Chess.com games" : "Chess.com oyunlarını yükləmək alınmadı",
+    );
   }
   const out: GameSummary[] = [];
   for (let i = archives.length - 1; i >= 0 && out.length < MAX_GAMES && i >= archives.length - 4; i--) {
@@ -115,7 +123,7 @@ interface LichessGame {
   };
 }
 
-export async function fetchLichess(username: string): Promise<GameSummary[]> {
+export async function fetchLichess(username: string, lang: Lang = "en"): Promise<GameSummary[]> {
   const u = username.trim();
   if (!u) return [];
   let text: string;
@@ -126,9 +134,23 @@ export async function fetchLichess(username: string): Promise<GameSummary[]> {
     );
     text = await r.text();
   } catch (e) {
-    if (e instanceof HttpError && e.status === 404) throw new Error(`Lichess-də "${username}" istifadəçisi tapılmadı`);
-    if (e instanceof HttpError && e.status === 429) throw new Error("Lichess limiti doldu, 1 dəqiqə sonra yenidən cəhd et");
-    throw new Error("Lichess oyunlarını yükləmək alınmadı");
+    if (e instanceof HttpError && e.status === 404) {
+      throw new Error(
+        lang === "en"
+          ? `User "${username}" was not found on Lichess`
+          : `Lichess-də "${username}" istifadəçisi tapılmadı`,
+      );
+    }
+    if (e instanceof HttpError && e.status === 429) {
+      throw new Error(
+        lang === "en"
+          ? "Lichess rate limit reached — try again in a minute"
+          : "Lichess limiti doldu, 1 dəqiqə sonra yenidən cəhd et",
+      );
+    }
+    throw new Error(
+      lang === "en" ? "Could not load Lichess games" : "Lichess oyunlarını yükləmək alınmadı",
+    );
   }
   const out: GameSummary[] = [];
   for (const line of text.split("\n")) {
@@ -178,8 +200,9 @@ export function clearGamesMemoryCache() {
 
 export async function fetchAllGames(
   names: { chesscom?: string; lichess?: string },
-  options?: { force?: boolean },
+  options?: { force?: boolean; lang?: Lang },
 ): Promise<{ games: GameSummary[]; errors: string[]; fromCache?: boolean }> {
+  const lang = options?.lang ?? "en";
   const ccKey = (names.chesscom ?? "").trim().toLowerCase();
   const liKey = (names.lichess ?? "").trim().toLowerCase();
   const cacheKey = `${ccKey}|${liKey}`;
@@ -190,8 +213,8 @@ export async function fetchAllGames(
 
   const errors: string[] = [];
   const [cc, li] = await Promise.all([
-    names.chesscom ? fetchChessCom(names.chesscom).catch((e: Error) => (errors.push(e.message), [])) : [],
-    names.lichess ? fetchLichess(names.lichess).catch((e: Error) => (errors.push(e.message), [])) : [],
+    names.chesscom ? fetchChessCom(names.chesscom, lang).catch((e: Error) => (errors.push(e.message), [])) : [],
+    names.lichess ? fetchLichess(names.lichess, lang).catch((e: Error) => (errors.push(e.message), [])) : [],
   ]);
   const games = [...cc, ...li].sort((a, b) => b.endTime - a.endTime);
   if (games.length > 0 && errors.length === 0) {

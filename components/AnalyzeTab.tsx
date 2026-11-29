@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertCircle,
   ArrowRight,
+  ArrowUpDown,
   BarChart3,
   BookMarked,
   Check,
@@ -30,7 +31,8 @@ import {
   Zap,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { analyzeGame, buildCoachRequest, getPlayerElo, momentId, puzzlesFromAnalysis } from "@/lib/analyzer";
+import { analyzeGame, buildCoachRequest, getPlayerElo, momentId, puzzlesFromAnalysis, uciToMove } from "@/lib/analyzer";
+import { Chess } from "chess.js";
 import { requestCoach, requestCoachChat } from "@/lib/coachClient";
 import { DEMO_GAME } from "@/lib/demoGame";
 import {
@@ -392,6 +394,11 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
                 <div className="flex-1 rounded-2xl rounded-tl-xs bg-[#302E2B] border border-white/[0.07] p-3.5 shadow-sm">
                   <p className="text-xs font-bold text-[#F3F1EC] leading-snug">{t.onboardingHeadline}</p>
                   <p className="text-[11px] text-[#B2ADA6] mt-1">{t.onboardingSub}</p>
+                  <div className="flex flex-wrap gap-1.5 mt-2.5">
+                    <Badge tone="green">Stockfish 19 WASM</Badge>
+                    <Badge tone="yellow">{lang === "en" ? "Rushed-Move Detector" : "Tələsik Səhv Detektoru"}</Badge>
+                    <Badge tone="sky">Gemini AI Coach</Badge>
+                  </div>
                 </div>
               </div>
 
@@ -919,35 +926,65 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
   const firstCriticalPly = analysis.critical[0]?.ply ?? -1;
   const [ply, setPly] = useState<number>(firstCriticalPly);
   const [subTab, setSubTab] = useState<SubTab>("coach");
+  const [flipped, setFlipped] = useState(false);
+  const [previewBest, setPreviewBest] = useState(false);
 
   useEffect(() => {
     setPly(analysis.critical[0]?.ply ?? -1);
+    setFlipped(false);
+    setPreviewBest(false);
   }, [analysis.gameId, analysis.critical]);
 
+  useEffect(() => {
+    setPreviewBest(false);
+  }, [ply]);
+
   const cur: MoveAnalysis | undefined = ply >= 0 ? moves[ply] : undefined;
-  const boardFen = cur ? cur.fenAfter : moves[0]?.fenBefore;
   const next = moves[ply + 1];
 
+  const bestPreview = useMemo(() => {
+    if (!previewBest || !cur || !cur.bestUci) return null;
+    try {
+      const mv = uciToMove(cur.fenBefore, cur.bestUci);
+      if (!mv) return null;
+      const c = new Chess(cur.fenBefore);
+      c.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
+      return { fen: c.fen(), from: mv.from, to: mv.to };
+    } catch {
+      return null;
+    }
+  }, [previewBest, cur]);
+
+  const boardFen = bestPreview ? bestPreview.fen : cur ? cur.fenAfter : moves[0]?.fenBefore;
+
   const arrows = useMemo(() => {
-    if (cur && cur.loss >= 80 && cur.bestUci) {
+    // Only draw the green best-move arrow when previewing the best move (never from an empty square after a blunder!)
+    if (bestPreview) {
       return [
         {
-          from: cur.bestUci.slice(0, 2),
-          to: cur.bestUci.slice(2, 4),
-          color: "rgba(129, 182, 76, 0.88)",
+          from: bestPreview.from,
+          to: bestPreview.to,
+          color: "rgba(129, 182, 76, 0.90)",
         },
       ];
     }
     return [];
-  }, [cur]);
+  }, [bestPreview]);
 
   const lastMove = useMemo(() => {
+    if (bestPreview) return { from: bestPreview.from, to: bestPreview.to };
     if (!cur || !cur.uci || cur.uci.length < 4) return null;
     return {
       from: cur.uci.slice(0, 2),
       to: cur.uci.slice(2, 4),
     };
-  }, [cur]);
+  }, [bestPreview, cur]);
+
+  const boardOrientation: "white" | "black" = useMemo(() => {
+    const base = game.userColor === "w" ? "white" : "black";
+    if (!flipped) return base;
+    return base === "white" ? "black" : "white";
+  }, [game.userColor, flipped]);
 
   const { rushed, mistakes, blunders } = useMemo(() => {
     const userMoves = moves.filter((m) => m.color === game.userColor);
@@ -979,6 +1016,31 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
     },
     [moves],
   );
+
+  // Pro desktop keyboard navigation (ArrowLeft / ArrowRight / Home / End / F to flip board)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement | null)?.isContentEditable) return;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        navigatePly(ply - 1);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        navigatePly(ply + 1);
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        navigatePly(-1);
+      } else if (e.key === "End") {
+        e.preventDefault();
+        navigatePly(moves.length - 1);
+      } else if (e.key === "f" || e.key === "F") {
+        setFlipped((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [navigatePly, ply, moves.length]);
 
   const activeChatMove: MoveAnalysis | undefined = cur ?? analysis.critical[0] ?? moves[0];
 
@@ -1043,13 +1105,14 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
       {/* LEFT / TOP SECTION: Chessboard + Move Transport */}
       <div className="shrink-0 px-2.5 pt-1.5 pb-1.5 lg:p-0 border-b lg:border-b-0 border-white/[0.06] bg-[#262421] flex flex-col">
         <div className="flex gap-1.5 items-stretch w-full max-w-[min(100%,36dvh)] lg:max-w-[min(470px,calc(100dvh-13.5rem))] mx-auto">
-          <EvalBar cp={evalNow} flip={game.userColor === "b"} />
+          <EvalBar cp={evalNow} flip={boardOrientation === "black"} />
           <div className="flex-1 min-w-0">
             <Board
               fen={boardFen}
-              orientation={game.userColor === "w" ? "white" : "black"}
+              orientation={boardOrientation}
               arrows={arrows}
               lastMove={lastMove}
+              feedback={bestPreview ? { square: bestPreview.to, type: "correct" } : null}
               id="analysis-board"
             />
           </div>
@@ -1067,12 +1130,25 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                   {moveLabel(cur.moveNumber, cur.color, cur.san)}
                 </span>
                 <AnnotationBadge classification={cur.classification} />
-                <span className={`text-[11px] font-bold ${CLASS_COLOR[cur.classification]}`}>
-                  {classLabel(cur.classification, lang)}
-                </span>
-                {cur.loss >= 80 && cur.bestSan && (
-                  <span className="text-[11px] font-mono-num font-bold text-[#A3D96C]">
-                    → {cur.bestSan}
+                {cur.loss >= 80 && cur.bestSan ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreviewBest((v) => !v);
+                      playChessSound("move");
+                    }}
+                    title={lang === "en" ? "Preview best move on board" : "Ən yaxşı gedişi taxtada göstər"}
+                    className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-mono-num font-extrabold border transition-colors ${
+                      previewBest
+                        ? "bg-[#81B64C] text-white border-[#81B64C]"
+                        : "bg-[#81B64C]/18 text-[#A3D96C] border-[#81B64C]/40 hover:bg-[#81B64C]/30"
+                    }`}
+                  >
+                    <span>→ {cur.bestSan}</span>
+                  </button>
+                ) : (
+                  <span className={`text-[11px] font-bold ${CLASS_COLOR[cur.classification]}`}>
+                    {classLabel(cur.classification, lang)}
                   </span>
                 )}
                 {cur.rushed && <Flame className="w-3.5 h-3.5 text-[#F7B731] shrink-0 fill-current" />}
@@ -1083,6 +1159,17 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setFlipped((v) => !v)}
+              aria-label={lang === "en" ? "Flip board (F)" : "Taxtanı çevir (F)"}
+              title={lang === "en" ? "Flip board (F)" : "Taxtanı çevir (F)"}
+              className={`h-7 w-7 rounded-lg border-b-2 border-[#22201E] flex items-center justify-center transition-all active:translate-y-[1px] ${
+                flipped ? "bg-[#81B64C]/25 text-[#A3D96C]" : "bg-[#3B3834] hover:bg-[#45423D] text-[#B2ADA6]"
+              }`}
+            >
+              <ArrowUpDown className="w-3.5 h-3.5" />
+            </button>
             <button
               type="button"
               onClick={() => navigatePly(-1)}

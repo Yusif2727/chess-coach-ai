@@ -523,11 +523,14 @@ function PuzzleView({
         <div className="rounded-2xl bg-[#302E2B] border border-white/[0.06] px-3 py-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <ColorDot color={puzzle.color} />
-            <span className="text-xs font-extrabold text-[#F3F1EC] whitespace-nowrap">
-              {t.toMove(colorLabel(puzzle.color, lang))} ·{" "}
-              <span className="font-mono-num text-[#B2ADA6]">
-                {index}/{total}
+            <span className="text-xs font-extrabold text-[#F3F1EC] whitespace-nowrap flex items-center gap-1.5">
+              <span>
+                {t.toMove(colorLabel(puzzle.color, lang))} ·{" "}
+                <span className="font-mono-num text-[#B2ADA6]">
+                  {index}/{total}
+                </span>
               </span>
+              {puzzle.status === "solved" && <CheckCircle2 className="w-3.5 h-3.5 text-[#81B64C] shrink-0" />}
             </span>
           </div>
           <Badge tone="sky" className="shrink-0 whitespace-nowrap">
