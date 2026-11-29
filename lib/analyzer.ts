@@ -1,7 +1,8 @@
 "use client";
-import { Chess, type Move } from "chess.js";
+import { Chess, type Move, type PieceSymbol, type Square } from "chess.js";
 import type {
   Classification,
+  CoachMomentOutput,
   CoachRequest,
   Color,
   Deviation,
@@ -12,10 +13,13 @@ import type {
   PhaseStat,
   PositionEval,
   Puzzle,
+  PuzzleAltMove,
+  PvLine,
   Score,
+  TacticalTheme,
 } from "./types";
 import { parsePgnTiming } from "./clock";
-import { cloudEval, defaultDepth, getEngine } from "./engine";
+import { cloudEval, cloudEvalMultiPv, defaultDepth, getEngine } from "./engine";
 import { explorerMasters, scoreForMover, totalGames } from "./explorer";
 
 export const RUSH_SECONDS = 3;
@@ -97,6 +101,411 @@ function terminalEval(fen: string): PositionEval | null {
   return null;
 }
 
+/* ------------------------------------------------------------------ */
+/* Tactical Motif Detection & Concise Explanations (chess.js verified) */
+/* ------------------------------------------------------------------ */
+
+const PIECE_VALUE: Record<PieceSymbol, number> = {
+  p: 1,
+  n: 3,
+  b: 3,
+  r: 5,
+  q: 9,
+  k: 100,
+};
+
+const PIECE_AZ: Record<PieceSymbol, string> = {
+  p: "piyada",
+  n: "at",
+  b: "fil",
+  r: "top",
+  q: "vəzir",
+  k: "şah",
+};
+
+const THEME_PRIORITY: Record<TacticalTheme, number> = {
+  back_rank_mate: 100,
+  mate_attack: 95,
+  fork: 90,
+  discovered_attack: 88,
+  pin_skewer: 85,
+  hanging_piece: 82,
+  defensive_resource: 75,
+  tactical_strike: 65,
+};
+
+function sqToCoords(sq: string): [number, number] {
+  return [7 - (Number(sq[1]) - 1), sq.charCodeAt(0) - 97];
+}
+
+function coordsToSq(r: number, c: number): Square | null {
+  if (r < 0 || r > 7 || c < 0 || c > 7) return null;
+  return `${String.fromCharCode(97 + c)}${8 - r}` as Square;
+}
+
+/** Returns all squares attacked by the piece located at `fromSq` on `chess`. */
+function getAttackedSquaresFrom(chess: Chess, fromSq: string): Square[] {
+  const piece = chess.get(fromSq as Square);
+  if (!piece) return [];
+  const board = chess.board();
+  const [r0, c0] = sqToCoords(fromSq);
+  const out: Square[] = [];
+
+  if (piece.type === "n") {
+    const jumps = [
+      [-2, -1], [-2, 1], [-1, -2], [-1, 2],
+      [1, -2], [1, 2], [2, -1], [2, 1],
+    ];
+    for (const [dr, dc] of jumps) {
+      const sq = coordsToSq(r0 + dr, c0 + dc);
+      if (sq) out.push(sq);
+    }
+    return out;
+  }
+
+  if (piece.type === "k") {
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        if (dr === 0 && dc === 0) continue;
+        const sq = coordsToSq(r0 + dr, c0 + dc);
+        if (sq) out.push(sq);
+      }
+    }
+    return out;
+  }
+
+  if (piece.type === "p") {
+    const dir = piece.color === "w" ? -1 : 1;
+    for (const dc of [-1, 1]) {
+      const sq = coordsToSq(r0 + dir, c0 + dc);
+      if (sq) out.push(sq);
+    }
+    return out;
+  }
+
+  const dirs: [number, number][] = [];
+  if (piece.type === "b" || piece.type === "q") {
+    dirs.push([-1, -1], [-1, 1], [1, -1], [1, 1]);
+  }
+  if (piece.type === "r" || piece.type === "q") {
+    dirs.push([-1, 0], [1, 0], [0, -1], [0, 1]);
+  }
+
+  for (const [dr, dc] of dirs) {
+    let r = r0 + dr;
+    let c = c0 + dc;
+    while (r >= 0 && r <= 7 && c >= 0 && c <= 7) {
+      const sq = coordsToSq(r, c)!;
+      out.push(sq);
+      if (board[r][c]) break;
+      r += dr;
+      c += dc;
+    }
+  }
+  return out;
+}
+
+/** Detects whether a sliding piece at `fromSq` creates a pin or skewer along any ray. */
+function detectPinOrSkewer(chess: Chess, fromSq: string): "pin" | "skewer" | null {
+  const piece = chess.get(fromSq as Square);
+  if (!piece || (piece.type !== "b" && piece.type !== "r" && piece.type !== "q")) return null;
+  const board = chess.board();
+  const [r0, c0] = sqToCoords(fromSq);
+  const dirs: [number, number][] = [];
+  if (piece.type === "b" || piece.type === "q") dirs.push([-1, -1], [-1, 1], [1, -1], [1, 1]);
+  if (piece.type === "r" || piece.type === "q") dirs.push([-1, 0], [1, 0], [0, -1], [0, 1]);
+
+  for (const [dr, dc] of dirs) {
+    let r = r0 + dr;
+    let c = c0 + dc;
+    const hit: { type: PieceSymbol; color: Color }[] = [];
+    while (r >= 0 && r <= 7 && c >= 0 && c <= 7 && hit.length < 2) {
+      const cell = board[r][c];
+      if (cell) hit.push({ type: cell.type, color: cell.color });
+      r += dr;
+      c += dc;
+    }
+    if (hit.length === 2 && hit[0].color !== piece.color && hit[1].color !== piece.color) {
+      const v1 = PIECE_VALUE[hit[0].type];
+      const v2 = PIECE_VALUE[hit[1].type];
+      if (hit[1].type === "k" || (v2 >= 5 && v2 > v1)) return "pin";
+      if (v1 > v2 && v1 >= 5 && v2 >= 3) return "skewer";
+    }
+  }
+  return null;
+}
+
+export function buildPvSanSequence(fenBefore: string, pvUci: string[], maxPlies = 4): string[] {
+  const c = new Chess(fenBefore);
+  const sans: string[] = [];
+  for (const u of pvUci.slice(0, maxPlies)) {
+    const m = uciToMove(c.fen(), u);
+    if (!m) break;
+    c.move({ from: m.from, to: m.to, promotion: m.promotion });
+    sans.push(m.san);
+  }
+  return sans;
+}
+
+export function detectTacticalTheme(
+  fenBefore: string,
+  bestMove: Move,
+  playedSan: string,
+  pvSan: string[],
+  lossCp: number,
+  mateMover?: number,
+): {
+  theme: TacticalTheme;
+  themeLabel: string;
+  tacticalSummary: string;
+  explanation: CoachMomentOutput;
+  priority: number;
+} {
+  const cBefore = new Chess(fenBefore);
+  const cAfter = new Chess(fenBefore);
+  cAfter.move({ from: bestMove.from, to: bestMove.to, promotion: bestMove.promotion });
+
+  const moverColor = bestMove.color;
+  const enemyColor: Color = moverColor === "w" ? "b" : "w";
+
+  // Play playedSan on a clone to see what blunder the user committed in the game
+  let playedCaptureVictim: PieceSymbol | null = null;
+  try {
+    const cPlayed = new Chess(fenBefore);
+    cPlayed.move(playedSan);
+    const oppReplies = cPlayed.moves({ verbose: true });
+    for (const r of oppReplies) {
+      if (r.captured && PIECE_VALUE[r.captured] >= 3 && !cPlayed.isAttacked(r.to as Square, moverColor)) {
+        if (!playedCaptureVictim || PIECE_VALUE[r.captured] > PIECE_VALUE[playedCaptureVictim]) {
+          playedCaptureVictim = r.captured;
+        }
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+
+  // 1. Check for immediate checkmate or forced mate line
+  const isMateNow = cAfter.isCheckmate();
+  const isForcedMate = isMateNow || (mateMover != null && mateMover > 0 && mateMover <= 6);
+  if (isForcedMate) {
+    // Check if enemy king is on back rank (rank 1 for White, rank 8 for Black)
+    let enemyKingSq = "";
+    for (const row of cAfter.board()) {
+      for (const cell of row) {
+        if (cell && cell.type === "k" && cell.color === enemyColor) enemyKingSq = cell.square;
+      }
+    }
+    const backRank = enemyColor === "w" ? "1" : "8";
+    const isBackRank =
+      enemyKingSq.endsWith(backRank) && (bestMove.piece === "r" || bestMove.piece === "q") && bestMove.to.endsWith(backRank);
+    const theme: TacticalTheme = isBackRank ? "back_rank_mate" : "mate_attack";
+    const themeLabel = isBackRank ? "Koridor matı" : "Məcburi mat hücumu";
+    const whyBad = `Oyunda oynadığın ${playedSan} gedişi həlledici mat imkanını əldən verdi.`;
+    const whyBest = isBackRank
+      ? `${bestMove.san}! rəqib şahının son üfüqdə (koridorda) sıxışmasından istifadə edərək birbaşa mat hücumu yaradır.`
+      : `${bestMove.san}! məcburi şahlar ardıcıllığı ilə rəqib şahına qarşı qarşısıalınmaz mat zərbəsi endirir${pvSan.length > 1 ? ` (${pvSan.join(" → ")})` : ""}.`;
+    return {
+      theme,
+      themeLabel,
+      tacticalSummary: `${whyBad} ${whyBest}`,
+      explanation: { id: "", whyBad, whyBest, behavior: "Hücum mövqelərində əvvəlcə bütün məcburi şahları axıradək hesabla." },
+      priority: THEME_PRIORITY[theme],
+    };
+  }
+
+  // 2. Check for Hanging Piece Capture (bestMove captures undefended or higher-value piece)
+  if (bestMove.captured) {
+    const capVal = PIECE_VALUE[bestMove.captured];
+    const moverVal = PIECE_VALUE[bestMove.piece];
+    const recapturable = cAfter.isAttacked(bestMove.to as Square, enemyColor);
+    if ((capVal >= 3 && !recapturable) || capVal > moverVal) {
+      const victimName = PIECE_AZ[bestMove.captured];
+      const whyBad = `Oyunda ${playedSan} oynayaraq rəqibin ${bestMove.to} xanasındakı müdafiəsiz ${victimName} fiqurunu cəzasız buraxdın (-${(lossCp / 100).toFixed(1)}).`;
+      const whyBest = `${bestMove.san}! birbaşa ${bestMove.to} xanasındakı ${victimName} hədəfini vuraraq təmiz material üstünlüyü qazandırır.`;
+      return {
+        theme: "hanging_piece",
+        themeLabel: "Müdafiəsiz fiqur",
+        tacticalSummary: `${whyBad} ${whyBest}`,
+        explanation: {
+          id: "",
+          whyBad,
+          whyBest,
+          behavior: "Hər gedişdən əvvəl taxtada müdafiəsiz (asılı) qalan rəqib fiqurlarını yoxla.",
+        },
+        priority: THEME_PRIORITY.hanging_piece,
+      };
+    }
+  }
+
+  // 3. Check for Fork (moved piece simultaneously attacks >= 2 valuable/undefended enemy pieces)
+  const attackedFromDest = getAttackedSquaresFrom(cAfter, bestMove.to);
+  const moverVal = PIECE_VALUE[bestMove.piece];
+  const forkTargets: { sq: Square; type: PieceSymbol }[] = [];
+  for (const sq of attackedFromDest) {
+    const t = cAfter.get(sq);
+    if (!t || t.color !== enemyColor) continue;
+    const tVal = PIECE_VALUE[t.type];
+    const isDefended = cAfter.isAttacked(sq, enemyColor);
+    if (t.type === "k" || tVal > moverVal || (tVal >= 3 && !isDefended)) {
+      forkTargets.push({ sq, type: t.type });
+    }
+  }
+  if (forkTargets.length >= 2) {
+    const names = forkTargets.slice(0, 2).map((x) => `${x.sq}-dəki ${PIECE_AZ[x.type]}`).join(" və ");
+    const whyBad = `${playedSan} gedişi mərkəzdəki taktiki çəngəl imkanını qaçırdı (-${(lossCp / 100).toFixed(1)}).`;
+    const whyBest = `${bestMove.san}! güclü çəngəl zərbəsi ilə eyni anda həm ${names} hədəflərinə hücum yaradaraq material qazandırır.`;
+    return {
+      theme: "fork",
+      themeLabel: "Çəngəl zərbəsi",
+      tacticalSummary: `${whyBad} ${whyBest}`,
+      explanation: {
+        id: "",
+        whyBad,
+        whyBest,
+        behavior: "Rəqibin iki qiymətli fiquru eyni həndəsi xətt və ya at sıçrayışı məsafəsindədirsə, çəngəl zərbəsini axtar.",
+      },
+      priority: THEME_PRIORITY.fork,
+    };
+  }
+
+  // 4. Check for Discovered Attack / Discovered Check
+  let discoveredTarget: { sq: Square; type: PieceSymbol } | null = null;
+  for (const row of cAfter.board()) {
+    for (const cell of row) {
+      if (!cell || cell.color !== moverColor || cell.square === bestMove.to) continue;
+      if (cell.type !== "b" && cell.type !== "r" && cell.type !== "q") continue;
+      const beforeAtt = new Set(getAttackedSquaresFrom(cBefore, cell.square));
+      const afterAtt = getAttackedSquaresFrom(cAfter, cell.square);
+      for (const sq of afterAtt) {
+        if (beforeAtt.has(sq)) continue;
+        const enemy = cAfter.get(sq);
+        if (enemy && enemy.color === enemyColor && PIECE_VALUE[enemy.type] >= 5) {
+          discoveredTarget = { sq, type: enemy.type };
+          break;
+        }
+      }
+    }
+  }
+  if (discoveredTarget) {
+    const whyBad = `${playedSan} gedişi xəttin açılması ilə yaranan kəşf hücumunu nəzərdən qaçırdı.`;
+    const whyBest = `${bestMove.san}! gedişi ilə xətt açılır və arxadakı fiqurun rəqibin ${discoveredTarget.sq}-dəki ${PIECE_AZ[discoveredTarget.type]} fiquruna qarşı kəşf hücumu yaradır.`;
+    return {
+      theme: "discovered_attack",
+      themeLabel: "Kəşf hücumu",
+      tacticalSummary: `${whyBad} ${whyBest}`,
+      explanation: {
+        id: "",
+        whyBad,
+        whyBest,
+        behavior: "Öz fiqurunu hərəkət etdirəndə arxasında dayanan fil, top və ya vəzirin hansı xətti açdığına diqqət et.",
+      },
+      priority: THEME_PRIORITY.discovered_attack,
+    };
+  }
+
+  // 5. Check for Pin or Skewer
+  const pinSkewer = detectPinOrSkewer(cAfter, bestMove.to);
+  if (pinSkewer) {
+    const label = pinSkewer === "pin" ? "Bağlama zərbəsi" : "Şiş zərbəsi";
+    const whyBad = `${playedSan} gedişi rəqib fiqurlarının eyni xətt üzərində düzülməsindən istifadə etmədi.`;
+    const whyBest =
+      pinSkewer === "pin"
+        ? `${bestMove.san}! rəqib fiqurunu arxadakı daha qiymətli hədəfə qarşı bağlayaraq (pin) hərəkətsiz qoyur və material qazandırır.`
+        : `${bestMove.san}! şiş zərbəsi (skewer) ilə ön xətdəki qiymətli fiquru çəkilməyə məcbur edir və arxadakı hədəfi ələ keçirir.`;
+    return {
+      theme: "pin_skewer",
+      themeLabel: label,
+      tacticalSummary: `${whyBad} ${whyBest}`,
+      explanation: {
+        id: "",
+        whyBad,
+        whyBest,
+        behavior: "Rəqib şahı və ya vəziri ilə digər fiqurlar eyni diaqonal və ya şaquli xətdədirsə, bağlama və şiş motivlərini yoxla.",
+      },
+      priority: THEME_PRIORITY.pin_skewer,
+    };
+  }
+
+  // 6. Check for Defensive / Counter-Strike Resource (when playedSan hung a piece)
+  if (playedCaptureVictim || cBefore.inCheck()) {
+    const lostName = playedCaptureVictim ? PIECE_AZ[playedCaptureVictim] : "fiqur";
+    const whyBad = `Oyunda oynadığın ${playedSan} gedişi ${lostName} itkisinə və mövqenin çökməsinə səbəb oldu (-${(lossCp / 100).toFixed(1)}).`;
+    const whyBest = `${bestMove.san}! rəqibin birbaşa təhdidini dəf edir, müdafiəsiz hədəfi qoruyur və əks-oyun yaradır${pvSan.length > 1 ? ` (${pvSan.slice(0, 3).join(" → ")})` : ""}.`;
+    return {
+      theme: "defensive_resource",
+      themeLabel: "Kritik müdafiə",
+      tacticalSummary: `${whyBad} ${whyBest}`,
+      explanation: {
+        id: "",
+        whyBad,
+        whyBest,
+        behavior: "Gərgin mövqedə gediş etməzdən əvvəl hansı fiqurunun hücum altında qaldığını mütləq yoxla.",
+      },
+      priority: THEME_PRIORITY.defensive_resource,
+    };
+  }
+
+  // 7. General sharp tactical turning point
+  const whyBad = `Oyunda oynadığın ${playedSan} gedişi təşəbbüsü rəqibə verdi (-${(lossCp / 100).toFixed(1)} piyada itkisi).`;
+  const whyBest = `${bestMove.san}! bu mövqedə ən dəqiq taktiki həlldir — rəqibin zəif xanalarına təzyiq yaradaraq həlledici üstünlük təmin edir${pvSan.length > 1 ? ` (${pvSan.slice(0, 3).join(" → ")})` : ""}.`;
+  return {
+    theme: "tactical_strike",
+    themeLabel: bestMove.san.includes("+") ? "Şah və təşəbbüs" : "Taktiki zərbə",
+    tacticalSummary: `${whyBad} ${whyBest}`,
+    explanation: {
+      id: "",
+      whyBad,
+      whyBest,
+      behavior: "Kritik dönüş nöqtələrində ən aktiv məcburi gedişləri (şah, alış, birbaşa təhdid) birinci hesabla.",
+    },
+    priority: THEME_PRIORITY.tactical_strike,
+  };
+}
+
+/** Validates any stored/legacy puzzle with chess.js and backfills tactical theme & 1-2 sentence explanation. */
+export function validateAndEnrichPuzzle(p: Puzzle): Puzzle | null {
+  try {
+    const c = new Chess(p.fen);
+    if (c.isGameOver()) return null;
+    if (c.turn() !== p.color) return null;
+    const legals = c.moves({ verbose: true });
+    if (legals.length < 2) return null;
+
+    const bestMove = uciToMove(p.fen, p.bestUci);
+    if (!bestMove) return null;
+    if (bestMove.san === p.playedSan) return null;
+
+    // Reject positions where the player was already dead lost before the move (< -450cp from mover POV)
+    const sign = p.color === "w" ? 1 : -1;
+    const moverEvalBefore = sign * p.evalBefore;
+    if (moverEvalBefore < -450) return null;
+
+    if (p.themeLabel && p.tacticalSummary && p.explanation) {
+      return p;
+    }
+
+    const pvSan = p.pvSan?.length ? p.pvSan : [bestMove.san];
+    const det = detectTacticalTheme(p.fen, bestMove, p.playedSan, pvSan, p.loss);
+    return {
+      ...p,
+      bestSan: bestMove.san,
+      bestUci: moveUci(bestMove),
+      pvSan,
+      theme: p.theme ?? det.theme,
+      themeLabel: p.themeLabel ?? det.themeLabel,
+      tacticalSummary: p.tacticalSummary ?? det.tacticalSummary,
+      explanation: p.explanation ?? { ...det.explanation, id: p.id },
+    };
+  } catch {
+    return null;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Opening Deviation Detection                                         */
+/* ------------------------------------------------------------------ */
+
 interface DeviationResult {
   deviation: Deviation | null;
   bookUntil: number;
@@ -115,7 +524,6 @@ async function findDeviation(
     const m = hist[i];
     const res = await explorerMasters(m.before);
     if (!res) {
-      // Explorer unavailable: fall back to heuristic book depth.
       const bookUntil = i > 0 ? i : Math.min(game.openingPly ?? 8, hist.length);
       if (i > 0) return { deviation: null, bookUntil };
       const d = hist[bookUntil];
@@ -162,6 +570,175 @@ async function findDeviation(
   return { deviation: null, bookUntil: maxPly };
 }
 
+/* ------------------------------------------------------------------ */
+/* MultiPV >= 2 Verified Puzzle Extraction                             */
+/* ------------------------------------------------------------------ */
+
+async function verifyAndBuildPuzzles(
+  gameId: string,
+  game: GameSummary,
+  moves: MoveAnalysis[],
+  onProgress?: ProgressFn,
+): Promise<Puzzle[]> {
+  const userColor = game.userColor;
+  const opp = userColor === "w" ? game.black : game.white;
+  const sign = userColor === "w" ? 1 : -1;
+
+  // Candidate mistakes/blunders/rushed errors by the user
+  const candidates = moves
+    .filter((m) => {
+      if (m.color !== userColor || m.isBook || m.isOnlyMove || !m.bestUci || !m.bestSan) return false;
+      if (m.loss < RUSH_LOSS && !m.rushed) return false;
+      // Reject positions that were already hopelessly lost before the move (< -380cp mover POV)
+      const moverBefore = sign * m.evalBefore;
+      if (moverBefore < -380) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      // Prioritize true turning points (where position before the move was competitive/winning, not noisy blowout)
+      const aTurning = Math.abs(a.evalBefore) <= 350 ? 1 : 0;
+      const bTurning = Math.abs(b.evalBefore) <= 350 ? 1 : 0;
+      if (bTurning !== aTurning) return bTurning - aTurning;
+      if (Number(b.rushed) !== Number(a.rushed)) return Number(b.rushed) - Number(a.rushed);
+      return b.loss - a.loss;
+    })
+    .slice(0, 6);
+
+  if (candidates.length === 0) return [];
+
+  const engine = getEngine();
+  const verifyDepth = Math.max(11, Math.min(13, defaultDepth()));
+  const strictVerified: { puzzle: Puzzle; priority: number }[] = [];
+  const relaxedVerified: { puzzle: Puzzle; priority: number }[] = [];
+
+  for (let i = 0; i < candidates.length; i++) {
+    const m = candidates[i];
+    onProgress?.(
+      92 + Math.round(((i + 1) / candidates.length) * 7),
+      `Taktiki tapşırıq yoxlanılır (${i + 1}/${candidates.length})…`,
+    );
+
+    // 1. Validate position in chess.js
+    let pos: Chess;
+    try {
+      pos = new Chess(m.fenBefore);
+    } catch {
+      continue;
+    }
+    if (pos.isGameOver() || pos.turn() !== m.color) continue;
+    const legalMoves = pos.moves({ verbose: true });
+    if (legalMoves.length < 2) continue;
+
+    // 2. MultiPV >= 2 verification (Cloud MultiPV first, Stockfish WASM MultiPV=3 fallback)
+    let pvs: PvLine[] | null = await cloudEvalMultiPv(m.fenBefore, 3);
+    if (!pvs || pvs.length < 2) {
+      try {
+        pvs = await engine.evaluateMultiPv(m.fenBefore, verifyDepth, 3);
+      } catch {
+        pvs = null;
+      }
+    }
+
+    const pv1 = pvs?.[0];
+    const pv2 = pvs?.[1];
+
+    const bestUci = pv1?.uci || m.bestUci!;
+    const bestMove = uciToMove(m.fenBefore, bestUci);
+    if (!bestMove) continue;
+    if (bestMove.san === m.san) continue; // Best move cannot equal the mistake played
+
+    const cp1 = pv1 ? clamp(sign * scoreToCp(pv1.score)) : sign * m.evalBefore;
+    const cp2 = pv2 ? clamp(sign * scoreToCp(pv2.score)) : cp1 - 220;
+    const mate1 = pv1?.score.mate != null ? sign * pv1.score.mate : undefined;
+    const mate2 = pv2?.score.mate != null ? sign * pv2.score.mate : undefined;
+    const spreadCp = Math.max(0, Math.round(cp1 - cp2));
+
+    // Reject positions where even the #1 best move leaves the player dead lost (< -320cp)
+    if (cp1 < -320 && !(mate1 != null && mate1 > 0)) continue;
+
+    // Reject positions where everything wins trivially (2nd-best move is still >= +420cp) unless it's a forced mate in <= 3
+    if (cp2 >= 420 && !(mate1 != null && mate1 > 0 && mate1 <= 3)) continue;
+
+    // Check if #1 move is an unambiguous tactic (forced mate or >= 140cp better than 2nd-best move)
+    const isUnambiguousMate =
+      mate1 != null && mate1 > 0 && (mate2 == null || mate2 <= 0 || mate2 > mate1);
+    const isUnambiguousSpread = isUnambiguousMate || spreadCp >= 140;
+
+    // Build validated PV sequence in SAN
+    const pvSan = buildPvSanSequence(m.fenBefore, pv1?.pv ?? [bestUci], 4);
+    if (pvSan.length === 0) pvSan.push(bestMove.san);
+
+    // Collect alternative moves from MultiPV (so TrainTab can praise strong alternative moves gracefully!)
+    const altMoves: PuzzleAltMove[] = [];
+    if (pvs && pvs.length > 1) {
+      for (const altPv of pvs.slice(1)) {
+        const mv = uciToMove(m.fenBefore, altPv.uci);
+        if (!mv || mv.san === bestMove.san || mv.san === m.san) continue;
+        const altCpMover = clamp(sign * scoreToCp(altPv.score));
+        const altMateMover = altPv.score.mate != null ? sign * altPv.score.mate : undefined;
+        altMoves.push({
+          uci: moveUci(mv),
+          san: mv.san,
+          cpMover: altCpMover,
+          mateMover: altMateMover,
+        });
+      }
+    }
+
+    const det = detectTacticalTheme(m.fenBefore, bestMove, m.san, pvSan, m.loss, mate1);
+    const id = momentId(gameId, m.ply);
+
+    const puzzle: Puzzle = {
+      id,
+      gameId,
+      fen: m.fenBefore,
+      bestUci: moveUci(bestMove),
+      bestSan: bestMove.san,
+      playedSan: m.san,
+      loss: m.loss,
+      rushed: m.rushed,
+      timeSpent: m.timeSpent,
+      clockAfter: m.clockAfter,
+      moveNumber: m.moveNumber,
+      color: m.color,
+      phase: m.phase,
+      opponent: opp,
+      url: game.url,
+      evalBefore: m.evalBefore,
+      evalAfter: m.evalAfter,
+      spreadCp,
+      altMoves,
+      pvSan,
+      theme: det.theme,
+      themeLabel: det.themeLabel,
+      tacticalSummary: det.tacticalSummary,
+      verified: isUnambiguousSpread,
+      explanation: { ...det.explanation, id },
+      createdAt: Date.now(),
+      status: "new",
+      attempts: 0,
+    };
+
+    const scorePriority = det.priority + Math.min(40, Math.round(m.loss / 20)) + (m.rushed ? 12 : 0);
+    if (isUnambiguousSpread) {
+      strictVerified.push({ puzzle, priority: scorePriority });
+    } else if (spreadCp >= 70 && cp1 >= -150) {
+      relaxedVerified.push({ puzzle, priority: scorePriority });
+    }
+  }
+
+  strictVerified.sort((a, b) => b.priority - a.priority);
+  if (strictVerified.length > 0) {
+    return strictVerified.map((x) => x.puzzle);
+  }
+  relaxedVerified.sort((a, b) => b.priority - a.priority);
+  return relaxedVerified.slice(0, 3).map((x) => x.puzzle);
+}
+
+/* ------------------------------------------------------------------ */
+/* Main Game Analysis Pipeline                                         */
+/* ------------------------------------------------------------------ */
+
 export type ProgressFn = (pct: number, label: string) => void;
 
 export async function analyzeGame(game: GameSummary, onProgress: ProgressFn): Promise<GameAnalysis> {
@@ -192,7 +769,7 @@ export async function analyzeGame(game: GameSummary, onProgress: ProgressFn): Pr
   let cloudHits = 0;
   let engineHits = 0;
   for (let i = 0; i < fens.length; i++) {
-    onProgress(10 + Math.round((i / fens.length) * 88), `Mövqe ${i + 1}/${fens.length} analiz edilir…`);
+    onProgress(10 + Math.round((i / fens.length) * 80), `Mövqe ${i + 1}/${fens.length} analiz edilir…`);
     const fen = fens[i];
     let ev = terminalEval(fen);
     if (!ev && cloudMisses < 2) {
@@ -297,7 +874,6 @@ export async function analyzeGame(game: GameSummary, onProgress: ProgressFn): Pr
       .slice(0, 3 - critical.length);
     critical = [...critical, ...extra];
   }
-  // Include 1 notable timing move (fast good move <2.5s, overthinking >60s, or thoughtful good move >=12s) so the coach can evaluate time/luck discipline
   const notableTimingMove = mine.find(
     (m) =>
       !critical.includes(m) &&
@@ -314,6 +890,9 @@ export async function analyzeGame(game: GameSummary, onProgress: ProgressFn): Pr
   }
   critical.sort((a, b) => a.ply - b.ply);
 
+  // Verify tactical puzzles with MultiPV >= 2 and detect tactical themes
+  const puzzles = await verifyAndBuildPuzzles(game.id, game, moves, onProgress);
+
   onProgress(100, "Hazırdır");
   return {
     gameId: game.id,
@@ -323,6 +902,7 @@ export async function analyzeGame(game: GameSummary, onProgress: ProgressFn): Pr
     phaseStats,
     accuracy: acc(mine),
     critical,
+    puzzles,
     analyzedAt: Date.now(),
     cloudHits,
     engineHits,
@@ -364,14 +944,18 @@ export function buildCoachRequest(a: GameAnalysis, list: MoveAnalysis[] = a.crit
 }
 
 export function puzzlesFromAnalysis(a: GameAnalysis): Puzzle[] {
+  if (a.puzzles && a.puzzles.length > 0) {
+    return a.puzzles.map(validateAndEnrichPuzzle).filter((p): p is Puzzle => p !== null);
+  }
   const opp = a.game.userColor === "w" ? a.game.black : a.game.white;
-  return a.moves
+  const raw: Puzzle[] = a.moves
     .filter(
       (m) =>
         m.color === a.game.userColor &&
         m.bestUci &&
         m.bestSan &&
         !m.isBook &&
+        !m.isOnlyMove &&
         (m.rushed || m.classification === "mistake" || m.classification === "blunder"),
     )
     .map((m) => ({
@@ -396,6 +980,7 @@ export function puzzlesFromAnalysis(a: GameAnalysis): Puzzle[] {
       status: "new" as const,
       attempts: 0,
     }));
+  return raw.map(validateAndEnrichPuzzle).filter((p): p is Puzzle => p !== null);
 }
 
 /* ------------------------------------------------------------------ */
@@ -460,7 +1045,6 @@ export async function quickDeviation(game: GameSummary): Promise<Deviation | nul
   const hist = c.history({ verbose: true });
   const { deviation } = await findDeviation(hist, game.userColor, game);
   if (deviation) {
-    // Ask the cloud for a practical engine suggestion if available.
     const fen = deviation.byUser ? deviation.fenBefore : hist[deviation.ply]?.after;
     if (fen) {
       const ev = await cloudEval(fen);

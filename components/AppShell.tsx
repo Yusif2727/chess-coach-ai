@@ -102,7 +102,7 @@ function Shell() {
   }
 
   return (
-    <div className="h-dvh w-full max-w-lg mx-auto overflow-hidden flex flex-col bg-[#262421] text-[#F3F1EC]">
+    <div className="h-dvh w-full max-w-lg md:max-w-5xl mx-auto overflow-hidden flex flex-col bg-[#262421] text-[#F3F1EC]">
       {/* Global Account Error Toast */}
       <AnimatePresence>
         {accountErrors.length > 0 && (
@@ -128,8 +128,8 @@ function Shell() {
         )}
       </AnimatePresence>
 
-      {/* Warm Tactile Header */}
-      <header className="h-12 shrink-0 z-30 bg-[#302E2B] border-b border-white/[0.06] px-3 flex items-center justify-between gap-2">
+      {/* Sticky Warm Tactile Header */}
+      <header className="sticky top-0 h-12 shrink-0 z-30 bg-[#302E2B]/95 backdrop-blur-xs border-b border-white/[0.06] px-3 md:px-5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span className="h-7 w-7 rounded-xl bg-[#81B64C] border-b-2 border-[#5D8A33] text-white flex items-center justify-center shrink-0 shadow-xs">
             <Crown className="w-4 h-4" />
@@ -168,7 +168,7 @@ function Shell() {
               ) : (
                 <UserCheck className="w-3.5 h-3.5 text-[#81B64C]" />
               )}
-              <span className="max-w-[120px] truncate">{activeAccountLabel}</span>
+              <span className="max-w-[120px] md:max-w-[180px] truncate">{activeAccountLabel}</span>
               <ChevronDown className="w-3 h-3 opacity-70" />
             </button>
           )}

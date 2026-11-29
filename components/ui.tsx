@@ -2,6 +2,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
+import type { Classification } from "@/lib/types";
 
 export function Card({
   title,
@@ -56,6 +57,103 @@ export function Badge({
     >
       {children}
     </span>
+  );
+}
+
+/** Crisp classic chess annotation badge (??, ?, ?!, !) with subtle semantic color coding. */
+export function AnnotationBadge({
+  classification,
+  className = "",
+}: {
+  classification: Classification;
+  className?: string;
+}) {
+  const map: Record<Classification, { symbol: string; style: string } | null> = {
+    blunder: {
+      symbol: "??",
+      style: "bg-[#E05A47]/22 text-[#F58273] border-[#E05A47]/40",
+    },
+    mistake: {
+      symbol: "?",
+      style: "bg-[#F59E0B]/22 text-[#FBBF24] border-[#F59E0B]/40",
+    },
+    inaccuracy: {
+      symbol: "?!",
+      style: "bg-[#F7B731]/20 text-[#FCD34D] border-[#F7B731]/35",
+    },
+    best: {
+      symbol: "!",
+      style: "bg-[#81B64C]/22 text-[#A3D96C] border-[#81B64C]/40",
+    },
+    good: {
+      symbol: "!",
+      style: "bg-[#81B64C]/15 text-[#B5D692] border-[#81B64C]/30",
+    },
+    book: null,
+  };
+  const cfg = map[classification];
+  if (!cfg) return null;
+  return (
+    <span
+      className={`inline-flex items-center justify-center font-mono-num font-extrabold text-[10px] leading-none rounded-md border px-1.5 py-0.5 ${cfg.style} ${className}`}
+    >
+      {cfg.symbol}
+    </span>
+  );
+}
+
+/** Parses inline **bold**, *italic*, and `code/move` tokens into styled React nodes without raw * or ` characters. */
+export function renderFormattedInline(line: string) {
+  const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*)/g;
+  const parts = line.split(tokenRegex);
+  return parts.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={idx} className="font-extrabold text-[#F3F1EC]">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return (
+        <code
+          key={idx}
+          className="font-mono-num font-bold text-[#A3D96C] bg-[#383531] border border-white/[0.08] rounded-md px-1.5 py-0.5 mx-0.5 text-[11px]"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return (
+        <strong key={idx} className="font-bold text-[#F3F1EC]">
+          {part.slice(1, -1)}
+        </strong>
+      );
+    }
+    return <span key={idx}>{part.replace(/\*\*/g, "").replace(/`/g, "")}</span>;
+  });
+}
+
+export function renderFormattedMessage(text: string) {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  return (
+    <div className="space-y-1.5">
+      {lines.map((line, i) => {
+        const isBullet = /^([•\-*]|\d+\.)\s+/.test(line);
+        const cleanLine = line.replace(/^([•\-*])\s+/, "");
+        return (
+          <div key={i} className={isBullet ? "flex items-start gap-1.5" : ""}>
+            {isBullet && <span className="text-[#81B64C] font-bold leading-relaxed shrink-0">•</span>}
+            <span className="leading-relaxed">{renderFormattedInline(cleanLine)}</span>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

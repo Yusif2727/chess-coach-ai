@@ -8,17 +8,21 @@ import {
   Flame,
   GraduationCap,
   RotateCcw,
+  Sparkles,
+  Target,
   Trash2,
   XCircle,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { scoreToCp, uciToMove } from "@/lib/analyzer";
 import { requestCoach } from "@/lib/coachClient";
-import { COLOR_LABEL, moveLabel } from "@/lib/format";
+import { getEngine } from "@/lib/engine";
+import { COLOR_LABEL } from "@/lib/format";
 import { playChessSound } from "@/lib/sound";
 import type { Puzzle } from "@/lib/types";
 import Board, { type BoardFeedback } from "./Board";
 import { useStore } from "./store";
-import { Badge, Button, Card, ColorDot, Skeleton } from "./ui";
+import { Badge, Button, Card, ColorDot, Skeleton, renderFormattedInline } from "./ui";
 
 type Filter = "all" | "rushed" | "blunder" | "new";
 
@@ -60,7 +64,7 @@ export default function TrainTab({ goAnalyze }: { goAnalyze: () => void }) {
           </div>
           <h2 className="text-base font-extrabold text-[#F3F1EC]">Səhvlərindən Öyrən</h2>
           <p className="text-xs text-[#B2ADA6] mt-1.5 mb-5 leading-relaxed">
-            Oyununu analiz etdikdə etdiyin səhvlər və tələsik gedişlər burada interaktiv məşqə çevriləcək.
+            Oyununu analiz etdikdə etdiyin səhvlər və tələsik gedişlər Stockfish MultiPV ilə yoxlanılaraq burada interaktiv taktiki məşqə çevriləcək.
           </p>
           <Button className="w-full" onClick={goAnalyze}>
             Məşqə başla
@@ -82,8 +86,8 @@ export default function TrainTab({ goAnalyze }: { goAnalyze: () => void }) {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Compact Header Strip: Pill Filters + Solved Counter */}
-      <div className="shrink-0 px-3 py-2 border-b border-white/[0.06] bg-[#302E2B]/60 flex items-center justify-between gap-2">
+      {/* Sticky Compact Header Strip: Pill Filters + Solved Counter */}
+      <div className="sticky top-0 z-20 shrink-0 px-3 md:px-5 py-2 border-b border-white/[0.06] bg-[#302E2B]/90 backdrop-blur-xs flex items-center justify-between gap-2">
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
           {(
             [
@@ -121,7 +125,7 @@ export default function TrainTab({ goAnalyze }: { goAnalyze: () => void }) {
       </div>
 
       {/* Scrollable In-Place Puzzle Workspace with safe bottom padding */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2 pb-6 no-scrollbar">
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 md:px-5 py-2.5 pb-6 no-scrollbar">
         {active ? (
           <PuzzleView
             key={active.id}
@@ -133,7 +137,7 @@ export default function TrainTab({ goAnalyze }: { goAnalyze: () => void }) {
             total={Math.max(1, list.length)}
           />
         ) : (
-          <div className="p-4">
+          <div className="p-4 max-w-md mx-auto">
             <Card>
               <div className="flex flex-col items-center justify-center py-6 text-center space-y-3">
                 <CheckCircle2 className="w-8 h-8 text-[#81B64C]" />
@@ -177,7 +181,7 @@ function PuzzleView({
 }) {
   const [fen, setFen] = useState(puzzle.fen);
   const [state, setState] = useState<"playing" | "solved" | "revealed">("playing");
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ text: string; tone: "error" | "good_alt" } | null>(null);
   const [wrongs, setWrongs] = useState(0);
   const [loadingEx, setLoadingEx] = useState(false);
   const [exError, setExError] = useState(false);
@@ -191,17 +195,12 @@ function PuzzleView({
     };
   }, []);
 
-  const best = useMemo(() => {
-    const c = new Chess(puzzle.fen);
-    try {
-      return c.move({ from: puzzle.bestUci.slice(0, 2), to: puzzle.bestUci.slice(2, 4), promotion: puzzle.bestUci[4] });
-    } catch {
-      return null;
-    }
-  }, [puzzle]);
+  // Validate position and best move in chess.js
+  const best = useMemo(() => uciToMove(puzzle.fen, puzzle.bestUci), [puzzle.fen, puzzle.bestUci]);
 
   const reveal = state !== "playing";
 
+  // Lazily enrich with Gemini explanation if not already present or if only local explanation exists
   useEffect(() => {
     if (!reveal || puzzle.explanation || loadingEx) return;
     setLoadingEx(true);
@@ -234,27 +233,90 @@ function PuzzleView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reveal]);
 
+  const acceptSolution = (nextFen: string, from: string, to: string, moveSan?: string) => {
+    if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
+    setFen(nextFen);
+    setLastMove({ from, to });
+    setFeedback({ square: to, type: "correct" });
+    setState("solved");
+    setMsg(
+      moveSan && moveSan !== puzzle.bestSan
+        ? { text: `${moveSan}! də həlledici qələbə/mat gedişidir (əsas xətt: ${puzzle.bestSan}).`, tone: "good_alt" }
+        : null,
+    );
+    playChessSound("correct");
+    onUpdate({ status: puzzle.status === "failed" ? "failed" : "solved", attempts: puzzle.attempts + 1 });
+  };
+
+  const praiseAlternativeMove = (nextFen: string, from: string, to: string, moveSan: string) => {
+    if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
+    setFen(nextFen);
+    setLastMove({ from, to });
+    setFeedback({ square: to, type: "good_alt" });
+    setMsg({
+      text: `Yaxşı gedişdir (${moveSan} də üstünlüyü saxlayır), amma daha kəskin həlledici xətt var — onu tap!`,
+      tone: "good_alt",
+    });
+    playChessSound("move");
+    revertTimerRef.current = setTimeout(() => {
+      setFen(puzzle.fen);
+      setLastMove(null);
+      setFeedback(null);
+    }, 650);
+  };
+
   const onMove = (from: string, to: string, promotion?: string) => {
     if (state !== "playing") return false;
     const c = new Chess(puzzle.fen);
+    if (c.turn() !== puzzle.color) return false;
     let m;
     try {
       m = c.move({ from, to, promotion });
     } catch {
       return false;
     }
-    if (best && m.san === best.san) {
-      if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
-      setFen(c.fen());
-      setLastMove({ from, to });
-      setFeedback({ square: to, type: "correct" });
-      setState("solved");
-      setMsg(null);
-      playChessSound("correct");
-      onUpdate({ status: puzzle.status === "failed" ? "failed" : "solved", attempts: puzzle.attempts + 1 });
+
+    // 1. Exact best move OR immediate checkmate (mate in 1 is always optimal!)
+    if ((best && m.san === best.san) || m.san === puzzle.bestSan || c.isCheckmate()) {
+      acceptSolution(c.fen(), from, to, m.san);
       return true;
     }
 
+    // 2. Check MultiPV alternative moves for equivalent mate or strong winning alternative (>= +2.8 pawns)
+    const alt = puzzle.altMoves?.find((a) => a.san === m.san || a.uci === `${from}${to}${promotion ?? ""}`);
+    if (alt && m.san !== puzzle.playedSan) {
+      if (alt.mateMover != null && alt.mateMover > 0 && alt.mateMover <= 3) {
+        acceptSolution(c.fen(), from, to, m.san);
+        return true;
+      }
+      const sign = puzzle.color === "w" ? 1 : -1;
+      const bestMoverCp = sign * puzzle.evalBefore;
+      if (alt.cpMover >= 280 || (alt.cpMover >= 120 && bestMoverCp - alt.cpMover <= 85)) {
+        praiseAlternativeMove(c.fen(), from, to, m.san);
+        return true;
+      }
+    }
+
+    // 3. If this puzzle had no precomputed altMoves (legacy puzzle) and the move isn't the game blunder,
+    // verify asynchronously with Stockfish depth 10 if it's >= +300cp winning so we never unfairly penalize a winning line
+    if (!puzzle.altMoves && m.san !== puzzle.playedSan) {
+      const candidateFen = c.fen();
+      getEngine()
+        .evaluate(candidateFen, 10)
+        .then((ev) => {
+          const sign = puzzle.color === "w" ? 1 : -1;
+          const moverCpAfter = sign * scoreToCp(ev.score);
+          if (moverCpAfter >= 300) {
+            setMsg({
+              text: `Yaxşı gedişdir (${m.san} də +${(moverCpAfter / 100).toFixed(1)} üstünlük verir), amma daha kəskin xətt var!`,
+              tone: "good_alt",
+            });
+          }
+        })
+        .catch(() => {});
+    }
+
+    // 4. Otherwise mark as wrong attempt
     playChessSound("wrong");
     setFen(c.fen());
     setLastMove({ from, to });
@@ -264,9 +326,15 @@ function PuzzleView({
     setWrongs(w);
     onUpdate({ attempts: puzzle.attempts + 1 });
     if (m.san === puzzle.playedSan) {
-      setMsg(`${m.san} — bu, oyunda etdiyin səhvdir! Başqa gediş axtar.`);
+      setMsg({
+        text: `${m.san} — bu, oyunda etdiyin səhvdir! Başqa taktiki həll axtar.`,
+        tone: "error",
+      });
     } else {
-      setMsg(`${m.san} ən yaxşı gediş deyil. ${w >= 3 ? "" : "Yenidən cəhd et."}`);
+      setMsg({
+        text: `${m.san} ən güclü gediş deyil. ${w >= 3 ? "" : "Yenidən cəhd et."}`,
+        tone: "error",
+      });
     }
 
     if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
@@ -305,59 +373,75 @@ function PuzzleView({
     state === "revealed" && best ? [{ from: best.from, to: best.to, color: "rgba(129, 182, 76, 0.88)" }] : [];
 
   return (
-    <div className="space-y-2.5">
-      {/* Clean Puzzle Prompt Banner */}
-      <div className="rounded-2xl bg-[#302E2B] border border-white/[0.06] px-3 py-2 flex items-center justify-between gap-2">
-        <div className="min-w-0 flex items-center gap-2">
-          <ColorDot color={puzzle.color} />
-          <div className="truncate">
-            <div className="text-xs font-extrabold text-[#F3F1EC] truncate">
-              {COLOR_LABEL[puzzle.color]} oynayır — ən güclü gedişi tap
-            </div>
-            <div className="text-[11px] text-[#9E9992] truncate">
-              Tapşırıq {index}/{total} · vs {puzzle.opponent}
+    <div className="space-y-2.5 md:grid md:grid-cols-[minmax(320px,420px)_1fr] md:gap-5 md:space-y-0 md:items-start">
+      {/* LEFT COLUMN (Desktop) / TOP (Mobile): Prompt Header + Interactive Board */}
+      <div className="space-y-2.5">
+        {/* Clean Puzzle Prompt Banner */}
+        <div className="rounded-2xl bg-[#302E2B] border border-white/[0.06] px-3 py-2 flex items-center justify-between gap-2">
+          <div className="min-w-0 flex items-center gap-2">
+            <ColorDot color={puzzle.color} />
+            <div className="truncate">
+              <div className="text-xs font-extrabold text-[#F3F1EC] truncate">
+                {COLOR_LABEL[puzzle.color]} oynayır — ən güclü gedişi tap
+              </div>
+              <div className="text-[11px] text-[#9E9992] truncate">
+                Tapşırıq {index}/{total} · Gediş {puzzle.moveNumber} · vs {puzzle.opponent}
+              </div>
             </div>
           </div>
+          <div className="flex items-center gap-1 shrink-0">
+            {puzzle.themeLabel && (
+              <Badge tone="sky">
+                <Target className="w-3 h-3 text-[#58B4EE]" />
+                <span>{puzzle.themeLabel}</span>
+              </Badge>
+            )}
+            {puzzle.rushed && (
+              <Badge tone="yellow">
+                <Flame className="w-3 h-3 text-[#F7B731] fill-current" />
+                <span>Tələsik</span>
+              </Badge>
+            )}
+          </div>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
-          {puzzle.rushed && (
-            <Badge tone="yellow">
-              <Flame className="w-3 h-3 text-[#F7B731] fill-current" />
-              <span>Tələsik</span>
-            </Badge>
-          )}
-          <Badge tone={puzzle.loss >= 300 ? "red" : "orange"}>
-            {puzzle.loss >= 300 ? "Kobud səhv" : "Səhv"}
-          </Badge>
+
+        {/* Viewport-Constrained Interactive Board on Mobile, Full Column on Desktop */}
+        <div className="w-full max-w-[min(100%,42dvh)] md:max-w-[420px] mx-auto">
+          <Board
+            fen={fen}
+            orientation={puzzle.color === "w" ? "white" : "black"}
+            onMove={state === "playing" && !feedback ? onMove : undefined}
+            arrows={arrows}
+            lastMove={lastMove}
+            feedback={feedback}
+            id={`pz-${puzzle.id}`}
+          />
         </div>
       </div>
 
-      {/* Viewport-Constrained Interactive Board so action buttons below are NEVER covered by bottom nav! */}
-      <div className="w-full max-w-[min(100%,42dvh)] mx-auto">
-        <Board
-          fen={fen}
-          orientation={puzzle.color === "w" ? "white" : "black"}
-          onMove={state === "playing" && !feedback ? onMove : undefined}
-          arrows={arrows}
-          lastMove={lastMove}
-          feedback={feedback}
-          id={`pz-${puzzle.id}`}
-        />
-      </div>
-
-      {/* Status Messages & Action Buttons */}
+      {/* RIGHT COLUMN (Desktop) / BOTTOM (Mobile): Status Messages, Actions & Tactical Explanation */}
       <div className="space-y-2.5">
         {msg && (
-          <div className="rounded-2xl bg-[#E05A47]/18 border border-[#E05A47]/30 px-3 py-2 text-xs font-bold text-[#F58273] flex items-center justify-center gap-2">
-            <XCircle className="w-4 h-4 shrink-0" />
-            <span>{msg}</span>
+          <div
+            className={`rounded-2xl px-3 py-2 text-xs font-bold flex items-center justify-center gap-2 ${
+              msg.tone === "good_alt"
+                ? "bg-[#F7B731]/18 border border-[#F7B731]/35 text-[#FCD34D]"
+                : "bg-[#E05A47]/18 border border-[#E05A47]/30 text-[#F58273]"
+            }`}
+          >
+            {msg.tone === "good_alt" ? (
+              <Sparkles className="w-4 h-4 shrink-0 text-[#F7B731]" />
+            ) : (
+              <XCircle className="w-4 h-4 shrink-0" />
+            )}
+            <span>{msg.text}</span>
           </div>
         )}
         {state === "solved" && (
           <div className="rounded-2xl bg-[#81B64C]/20 border border-[#81B64C]/40 px-3 py-2 text-xs text-[#A3D96C] font-extrabold flex items-center justify-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0 text-[#81B64C]" />
             <span>
-              Əla tapdın! <span className="font-mono-num">{puzzle.bestSan}</span> ən güclü gediş idi.
+              Əla tapdın! <span className="font-mono-num">{puzzle.bestSan}</span> ən kəskin taktiki həll idi.
             </span>
           </div>
         )}
@@ -396,27 +480,42 @@ function PuzzleView({
               </Button>
             </div>
 
-            {/* Coach Speech Bubble Explanation */}
+            {/* Concise 1-2 Sentence Tactical Idea + Coach Explanation */}
             <div className="rounded-2xl bg-[#302E2B] border border-white/[0.06] p-3.5 flex items-start gap-2.5">
               <div className="h-9 w-9 rounded-xl bg-[#81B64C] border-b-2 border-[#5D8A33] text-white flex items-center justify-center shrink-0">
                 <GraduationCap className="w-5 h-5" />
               </div>
-              <div className="flex-1 rounded-2xl rounded-tl-xs bg-[#3B3834] border border-white/[0.07] p-2.5">
+              <div className="flex-1 rounded-2xl rounded-tl-xs bg-[#3B3834] border border-white/[0.07] p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#A3D96C]">
+                    Taktiki İdeya {puzzle.themeLabel ? `· ${puzzle.themeLabel}` : ""}
+                  </span>
+                  {puzzle.pvSan && puzzle.pvSan.length > 1 && (
+                    <span className="text-[10px] font-mono-num font-bold text-[#9E9992] bg-[#262421] px-2 py-0.5 rounded-md">
+                      {puzzle.pvSan.slice(0, 3).join(" → ")}
+                    </span>
+                  )}
+                </div>
+
                 {puzzle.explanation ? (
                   <div className="text-xs space-y-1.5 text-[#F3F1EC] leading-relaxed">
                     <p>
                       <span className="text-[#F58273] font-bold">
                         Niyə <span className="font-mono-num">{puzzle.playedSan}</span> səhv idi:{" "}
                       </span>
-                      {puzzle.explanation.whyBad}
+                      {renderFormattedInline(puzzle.explanation.whyBad)}
                     </p>
                     <p>
                       <span className="text-[#A3D96C] font-bold">
                         Niyə <span className="font-mono-num">{puzzle.bestSan}</span>:{" "}
                       </span>
-                      {puzzle.explanation.whyBest}
+                      {renderFormattedInline(puzzle.explanation.whyBest)}
                     </p>
                   </div>
+                ) : puzzle.tacticalSummary ? (
+                  <p className="text-xs text-[#F3F1EC] leading-relaxed">
+                    {renderFormattedInline(puzzle.tacticalSummary)}
+                  </p>
                 ) : loadingEx ? (
                   <div className="space-y-2">
                     <Skeleton className="h-3.5 w-3/4" />

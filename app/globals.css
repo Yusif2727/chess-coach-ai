@@ -35,6 +35,22 @@ body {
   padding-bottom: max(0.4rem, env(safe-area-inset-bottom));
 }
 
+/* Ensure chessboard pieces sit above corner coordinates (z-10 vs z-0) with slight corner clearance */
+[data-square] [data-piece] {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+[data-square] [data-piece] > svg {
+  width: 90% !important;
+  height: 90% !important;
+  transform: scale(0.92);
+  transform-origin: center;
+}
+
 @keyframes shimmer {
   0% {
     background-position: -200% 0;

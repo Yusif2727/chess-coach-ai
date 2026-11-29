@@ -4,6 +4,16 @@ export type Outcome = "win" | "loss" | "draw";
 export type Phase = "opening" | "middlegame" | "endgame";
 export type Classification = "book" | "best" | "good" | "inaccuracy" | "mistake" | "blunder";
 
+export type TacticalTheme =
+  | "back_rank_mate"
+  | "mate_attack"
+  | "fork"
+  | "hanging_piece"
+  | "discovered_attack"
+  | "pin_skewer"
+  | "defensive_resource"
+  | "tactical_strike";
+
 export interface GameSummary {
   id: string;
   platform: Platform;
@@ -28,6 +38,14 @@ export interface GameSummary {
 export interface Score {
   cp?: number;
   mate?: number;
+}
+
+export interface PvLine {
+  multipv: number;
+  score: Score; // White POV
+  uci: string; // first move UCI
+  pv: string[]; // UCI continuation sequence
+  depth: number;
 }
 
 export interface PositionEval {
@@ -100,6 +118,7 @@ export interface GameAnalysis {
   phaseStats: PhaseStat[];
   accuracy: number;
   critical: MoveAnalysis[];
+  puzzles?: Puzzle[];
   analyzedAt: number;
   cloudHits: number;
   engineHits: number;
@@ -175,6 +194,13 @@ export interface CoachChatResponse {
   answer: string;
 }
 
+export interface PuzzleAltMove {
+  uci: string;
+  san: string;
+  cpMover: number;
+  mateMover?: number;
+}
+
 export interface Puzzle {
   id: string;
   gameId: string;
@@ -193,6 +219,13 @@ export interface Puzzle {
   url: string;
   evalBefore: number;
   evalAfter: number;
+  spreadCp?: number;
+  altMoves?: PuzzleAltMove[];
+  pvSan?: string[];
+  theme?: TacticalTheme;
+  themeLabel?: string;
+  tacticalSummary?: string;
+  verified?: boolean;
   explanation?: CoachMomentOutput;
   createdAt: number;
   status: "new" | "solved" | "failed";

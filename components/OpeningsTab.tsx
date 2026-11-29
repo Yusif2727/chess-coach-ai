@@ -60,8 +60,8 @@ export default function OpeningsTab({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Top Interactive Color Summary Cards (Tap to filter by White/Black; no redundant second row of filter pills!) */}
-      <div className="shrink-0 px-3 pt-2.5 pb-2 border-b border-white/[0.06] bg-[#302E2B]/60">
+      {/* Sticky Top Interactive Color Summary Cards */}
+      <div className="sticky top-0 z-20 shrink-0 px-3 md:px-5 pt-2.5 pb-2 border-b border-white/[0.06] bg-[#302E2B]/90 backdrop-blur-xs">
         <div className="grid grid-cols-2 gap-2">
           {stats.colors.map((c) => {
             const isSelected = colorFilter === c.color;

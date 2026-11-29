@@ -1,7 +1,7 @@
 "use client";
 import { Chess, type Square } from "chess.js";
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, X } from "lucide-react";
+import { Check, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Chessboard } from "react-chessboard";
 
@@ -13,7 +13,7 @@ export interface BoardArrow {
 
 export interface BoardFeedback {
   square: string;
-  type: "correct" | "wrong";
+  type: "correct" | "wrong" | "good_alt";
 }
 
 interface Props {
@@ -146,11 +146,17 @@ export default function Board({
     squareStyles[feedback.square] = {
       ...squareStyles[feedback.square],
       backgroundColor:
-        feedback.type === "correct" ? "rgba(129, 182, 76, 0.65)" : "rgba(224, 90, 71, 0.60)",
+        feedback.type === "correct"
+          ? "rgba(129, 182, 76, 0.65)"
+          : feedback.type === "good_alt"
+            ? "rgba(247, 183, 49, 0.58)"
+            : "rgba(224, 90, 71, 0.60)",
     };
   }
 
   const badgePos = feedback ? squareCoords(feedback.square, orientation) : null;
+  const edgeRankFile = orientation === "white" ? "a" : "h";
+  const edgeBottomRank = orientation === "white" ? "1" : "8";
 
   return (
     <motion.div
@@ -164,6 +170,7 @@ export default function Board({
           id,
           position: fen,
           boardOrientation: orientation,
+          showNotation: false,
           allowDragging: !!onMove,
           allowDrawingArrows: false,
           animationDurationInMs: 230,
@@ -175,6 +182,38 @@ export default function Board({
             endSquare: a.to,
             color: a.color ?? "rgba(129, 182, 76, 0.88)",
           })),
+          squareRenderer: ({ square, children }) => {
+            const file = square[0];
+            const rank = square[1];
+            const fileIdx = file.charCodeAt(0) - 97;
+            const rankIdx = Number(rank) - 1;
+            const isLight = (fileIdx + rankIdx) % 2 !== 0;
+            const showRank = file === edgeRankFile;
+            const showFile = rank === edgeBottomRank;
+            const coordColor = isLight ? "text-[#5B7A3E]" : "text-[#EBECD0]";
+
+            return (
+              <div className="relative w-full h-full" style={squareStyles[square]}>
+                {showRank && (
+                  <span
+                    aria-hidden
+                    className={`pointer-events-none select-none absolute top-[1.5px] left-[2px] z-0 text-[9px] sm:text-[10px] font-bold leading-none opacity-70 font-mono-num ${coordColor}`}
+                  >
+                    {rank}
+                  </span>
+                )}
+                {showFile && (
+                  <span
+                    aria-hidden
+                    className={`pointer-events-none select-none absolute bottom-[1px] right-[2px] z-0 text-[9px] sm:text-[10px] font-bold leading-none opacity-70 font-mono-num ${coordColor}`}
+                  >
+                    {file}
+                  </span>
+                )}
+                <div className="relative z-10 w-full h-full p-0.5 sm:p-1">{children}</div>
+              </div>
+            );
+          },
           canDragPiece: ({ piece }) => {
             if (!onMove || !game) return false;
             return piece.pieceType[0] === game.turn();
@@ -224,11 +263,15 @@ export default function Board({
             className={`pointer-events-none absolute z-20 h-6 w-6 rounded-full flex items-center justify-center shadow-md ${
               feedback.type === "correct"
                 ? "bg-[#81B64C] text-white ring-2 ring-[#262421]"
-                : "bg-[#E05A47] text-white ring-2 ring-[#262421]"
+                : feedback.type === "good_alt"
+                  ? "bg-[#F7B731] text-[#262421] ring-2 ring-[#262421]"
+                  : "bg-[#E05A47] text-white ring-2 ring-[#262421]"
             }`}
           >
             {feedback.type === "correct" ? (
               <Check className="w-3.5 h-3.5 stroke-[3]" />
+            ) : feedback.type === "good_alt" ? (
+              <Sparkles className="w-3.5 h-3.5 stroke-[2.5]" />
             ) : (
               <X className="w-3.5 h-3.5 stroke-[3]" />
             )}

@@ -1,5 +1,6 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { validateAndEnrichPuzzle } from "@/lib/analyzer";
 import { fetchAllGames } from "@/lib/fetchGames";
 import { KEYS, load, save } from "@/lib/storage";
 import type { CoachResponse, GameAnalysis, GameSummary, Puzzle } from "@/lib/types";
@@ -59,7 +60,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setCache(c);
     const latest = Object.values(c).sort((a, b) => b.analysis.analyzedAt - a.analysis.analyzedAt)[0];
     if (latest) setCurrentState(latest);
-    setPuzzles(load(KEYS.puzzles, []));
+    const storedPuzzles = load<Puzzle[]>(KEYS.puzzles, []);
+    const validatedPuzzles = storedPuzzles
+      .map(validateAndEnrichPuzzle)
+      .filter((p): p is Puzzle => p !== null);
+    setPuzzles(validatedPuzzles);
+    if (validatedPuzzles.length !== storedPuzzles.length) {
+      save(KEYS.puzzles, validatedPuzzles);
+    }
     setHydrated(true);
 
     // If usernames exist on load but games list is empty, automatically fetch fresh games
@@ -178,9 +186,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const addPuzzles = useCallback((list: Puzzle[]) => {
     let added = 0;
+    const validList = list.map(validateAndEnrichPuzzle).filter((p): p is Puzzle => p !== null);
     setPuzzles((prev) => {
       const ids = new Set(prev.map((p) => p.id));
-      const fresh = list.filter((p) => !ids.has(p.id));
+      const fresh = validList.filter((p) => !ids.has(p.id));
       added = fresh.length;
       return persistPuzzles([...fresh, ...prev].slice(0, 200));
     });
