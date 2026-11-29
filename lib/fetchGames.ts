@@ -169,14 +169,33 @@ export async function fetchLichess(username: string): Promise<GameSummary[]> {
   return out;
 }
 
+const GAMES_CACHE_TTL_MS = 5 * 60 * 1000;
+const gamesMemCache = new Map<string, { games: GameSummary[]; fetchedAt: number }>();
+
+export function clearGamesMemoryCache() {
+  gamesMemCache.clear();
+}
+
 export async function fetchAllGames(
   names: { chesscom?: string; lichess?: string },
-): Promise<{ games: GameSummary[]; errors: string[] }> {
+  options?: { force?: boolean },
+): Promise<{ games: GameSummary[]; errors: string[]; fromCache?: boolean }> {
+  const ccKey = (names.chesscom ?? "").trim().toLowerCase();
+  const liKey = (names.lichess ?? "").trim().toLowerCase();
+  const cacheKey = `${ccKey}|${liKey}`;
+  const cached = gamesMemCache.get(cacheKey);
+  if (!options?.force && cached && Date.now() - cached.fetchedAt < GAMES_CACHE_TTL_MS) {
+    return { games: cached.games, errors: [], fromCache: true };
+  }
+
   const errors: string[] = [];
   const [cc, li] = await Promise.all([
     names.chesscom ? fetchChessCom(names.chesscom).catch((e: Error) => (errors.push(e.message), [])) : [],
     names.lichess ? fetchLichess(names.lichess).catch((e: Error) => (errors.push(e.message), [])) : [],
   ]);
   const games = [...cc, ...li].sort((a, b) => b.endTime - a.endTime);
-  return { games, errors };
+  if (games.length > 0 && errors.length === 0) {
+    gamesMemCache.set(cacheKey, { games, fetchedAt: Date.now() });
+  }
+  return { games, errors, fromCache: false };
 }

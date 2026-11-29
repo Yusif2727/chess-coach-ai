@@ -2,7 +2,7 @@
 import { Chess, type Square } from "chess.js";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, Sparkles, X } from "lucide-react";
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { memo, useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Chessboard } from "react-chessboard";
 
 export interface BoardArrow {
@@ -28,6 +28,11 @@ interface Props {
   id?: string;
 }
 
+const EMPTY_ARROWS: BoardArrow[] = [];
+const EMPTY_HIGHLIGHTS: Record<string, CSSProperties> = {};
+const DARK_SQUARE_STYLE: CSSProperties = { backgroundColor: "#739552" };
+const LIGHT_SQUARE_STYLE: CSSProperties = { backgroundColor: "#EBECD0" };
+
 function squareCoords(sq: string, orientation: "white" | "black"): { leftPct: number; topPct: number } | null {
   if (!sq || sq.length !== 2) return null;
   const file = sq.charCodeAt(0) - 97;
@@ -41,11 +46,11 @@ function squareCoords(sq: string, orientation: "white" | "black"): { leftPct: nu
   };
 }
 
-export default function Board({
+const Board = memo(function Board({
   fen,
   orientation = "white",
-  arrows = [],
-  highlights = {},
+  arrows = EMPTY_ARROWS,
+  highlights = EMPTY_HIGHLIGHTS,
   lastMove = null,
   feedback = null,
   onMove,
@@ -91,72 +96,121 @@ export default function Board({
     return null;
   }, [game]);
 
-  const tryMove = (from: string, to: string): boolean => {
-    if (!onMove || !game) return false;
-    const legal = game.moves({ square: from as Square, verbose: true }).find((m) => m.to === to);
-    if (!legal) return false;
-    setSelected(null);
-    return onMove(from, to, legal.promotion ? "q" : undefined);
-  };
+  const tryMove = useCallback(
+    (from: string, to: string): boolean => {
+      if (!onMove || !game) return false;
+      const legal = game.moves({ square: from as Square, verbose: true }).find((m) => m.to === to);
+      if (!legal) return false;
+      setSelected(null);
+      return onMove(from, to, legal.promotion ? "q" : undefined);
+    },
+    [onMove, game],
+  );
 
-  const squareStyles: Record<string, CSSProperties> = { ...highlights };
+  const squareStyles = useMemo(() => {
+    const styles: Record<string, CSSProperties> = { ...highlights };
 
-  // 1. Chess.com warm golden-yellow last-move highlight
-  if (lastMove) {
-    squareStyles[lastMove.from] = {
-      ...squareStyles[lastMove.from],
-      backgroundColor: "rgba(245, 246, 130, 0.45)",
-    };
-    squareStyles[lastMove.to] = {
-      ...squareStyles[lastMove.to],
-      backgroundColor: "rgba(245, 246, 130, 0.55)",
-    };
-  }
+    if (lastMove) {
+      styles[lastMove.from] = {
+        ...styles[lastMove.from],
+        backgroundColor: "rgba(245, 246, 130, 0.45)",
+      };
+      styles[lastMove.to] = {
+        ...styles[lastMove.to],
+        backgroundColor: "rgba(245, 246, 130, 0.55)",
+      };
+    }
 
-  // 2. Subtle radial red glow behind King when in check
-  if (kingInCheckSquare) {
-    squareStyles[kingInCheckSquare] = {
-      ...squareStyles[kingInCheckSquare],
-      background:
-        "radial-gradient(circle, rgba(235, 64, 52, 0.82) 0%, rgba(235, 64, 52, 0.40) 50%, transparent 74%)",
-    };
-  }
+    if (kingInCheckSquare) {
+      styles[kingInCheckSquare] = {
+        ...styles[kingInCheckSquare],
+        background:
+          "radial-gradient(circle, rgba(235, 64, 52, 0.82) 0%, rgba(235, 64, 52, 0.40) 50%, transparent 74%)",
+      };
+    }
 
-  // 3. Selected piece highlight
-  if (selected) {
-    squareStyles[selected] = {
-      ...squareStyles[selected],
-      backgroundColor: "rgba(245, 246, 130, 0.62)",
-    };
-  }
+    if (selected) {
+      styles[selected] = {
+        ...styles[selected],
+        backgroundColor: "rgba(245, 246, 130, 0.62)",
+      };
+    }
 
-  // 4. Legal move dots (empty squares) and subtle capture rings (enemy squares)
-  for (const m of legalMovesFromSelected) {
-    const isCapture = Boolean(m.captured);
-    squareStyles[m.to] = {
-      ...squareStyles[m.to],
-      background: isCapture
-        ? "radial-gradient(circle, transparent 57%, rgba(0, 0, 0, 0.24) 60%, rgba(0, 0, 0, 0.24) 76%, transparent 79%)"
-        : "radial-gradient(circle, rgba(0, 0, 0, 0.22) 19%, transparent 21%)",
-    };
-  }
+    for (const m of legalMovesFromSelected) {
+      const isCapture = Boolean(m.captured);
+      styles[m.to] = {
+        ...styles[m.to],
+        background: isCapture
+          ? "radial-gradient(circle, transparent 57%, rgba(0, 0, 0, 0.24) 60%, rgba(0, 0, 0, 0.24) 76%, transparent 79%)"
+          : "radial-gradient(circle, rgba(0, 0, 0, 0.22) 19%, transparent 21%)",
+      };
+    }
 
-  // 5. Puzzle square feedback highlight
-  if (feedback) {
-    squareStyles[feedback.square] = {
-      ...squareStyles[feedback.square],
-      backgroundColor:
-        feedback.type === "correct"
-          ? "rgba(129, 182, 76, 0.65)"
-          : feedback.type === "good_alt"
-            ? "rgba(247, 183, 49, 0.58)"
-            : "rgba(224, 90, 71, 0.60)",
-    };
-  }
+    if (feedback) {
+      styles[feedback.square] = {
+        ...styles[feedback.square],
+        backgroundColor:
+          feedback.type === "correct"
+            ? "rgba(129, 182, 76, 0.65)"
+            : feedback.type === "good_alt"
+              ? "rgba(247, 183, 49, 0.58)"
+              : "rgba(224, 90, 71, 0.60)",
+      };
+    }
 
-  const badgePos = feedback ? squareCoords(feedback.square, orientation) : null;
+    return styles;
+  }, [highlights, lastMove, kingInCheckSquare, selected, legalMovesFromSelected, feedback]);
+
+  const boardArrows = useMemo(
+    () =>
+      arrows.slice(0, 1).map((a) => ({
+        startSquare: a.from,
+        endSquare: a.to,
+        color: a.color ?? "rgba(129, 182, 76, 0.88)",
+      })),
+    [arrows],
+  );
+
   const edgeRankFile = orientation === "white" ? "a" : "h";
   const edgeBottomRank = orientation === "white" ? "1" : "8";
+
+  const squareRenderer = useCallback(
+    ({ square, children }: { square: string; children?: ReactNode }) => {
+      const file = square[0];
+      const rank = square[1];
+      const fileIdx = file.charCodeAt(0) - 97;
+      const rankIdx = Number(rank) - 1;
+      const isLight = (fileIdx + rankIdx) % 2 !== 0;
+      const showRank = file === edgeRankFile;
+      const showFile = rank === edgeBottomRank;
+      const coordColor = isLight ? "text-[#5B7A3E]" : "text-[#EBECD0]";
+
+      return (
+        <div className="relative w-full h-full" style={squareStyles[square]}>
+          {showRank && (
+            <span
+              aria-hidden
+              className={`pointer-events-none select-none absolute top-[1px] left-[2px] z-0 text-[8px] sm:text-[9px] font-bold leading-none opacity-75 font-mono-num ${coordColor}`}
+            >
+              {rank}
+            </span>
+          )}
+          {showFile && (
+            <span
+              aria-hidden
+              className={`pointer-events-none select-none absolute bottom-[1px] right-[2px] z-0 text-[8px] sm:text-[9px] font-bold leading-none opacity-75 font-mono-num ${coordColor}`}
+            >
+              {file}
+            </span>
+          )}
+          <div className="relative z-10 w-full h-full">{children}</div>
+        </div>
+      );
+    },
+    [edgeRankFile, edgeBottomRank, squareStyles],
+  );
+
+  const badgePos = feedback ? squareCoords(feedback.square, orientation) : null;
 
   return (
     <motion.div
@@ -173,47 +227,12 @@ export default function Board({
           showNotation: false,
           allowDragging: !!onMove,
           allowDrawingArrows: false,
-          animationDurationInMs: 230,
-          darkSquareStyle: { backgroundColor: "#739552" },
-          lightSquareStyle: { backgroundColor: "#EBECD0" },
+          animationDurationInMs: 200,
+          darkSquareStyle: DARK_SQUARE_STYLE,
+          lightSquareStyle: LIGHT_SQUARE_STYLE,
           squareStyles,
-          arrows: arrows.slice(0, 1).map((a) => ({
-            startSquare: a.from,
-            endSquare: a.to,
-            color: a.color ?? "rgba(129, 182, 76, 0.88)",
-          })),
-          squareRenderer: ({ square, children }) => {
-            const file = square[0];
-            const rank = square[1];
-            const fileIdx = file.charCodeAt(0) - 97;
-            const rankIdx = Number(rank) - 1;
-            const isLight = (fileIdx + rankIdx) % 2 !== 0;
-            const showRank = file === edgeRankFile;
-            const showFile = rank === edgeBottomRank;
-            const coordColor = isLight ? "text-[#5B7A3E]" : "text-[#EBECD0]";
-
-            return (
-              <div className="relative w-full h-full" style={squareStyles[square]}>
-                {showRank && (
-                  <span
-                    aria-hidden
-                    className={`pointer-events-none select-none absolute top-[1.5px] left-[2px] z-0 text-[9px] sm:text-[10px] font-bold leading-none opacity-70 font-mono-num ${coordColor}`}
-                  >
-                    {rank}
-                  </span>
-                )}
-                {showFile && (
-                  <span
-                    aria-hidden
-                    className={`pointer-events-none select-none absolute bottom-[1px] right-[2px] z-0 text-[9px] sm:text-[10px] font-bold leading-none opacity-70 font-mono-num ${coordColor}`}
-                  >
-                    {file}
-                  </span>
-                )}
-                <div className="relative z-10 w-full h-full p-0.5 sm:p-1">{children}</div>
-              </div>
-            );
-          },
+          arrows: boardArrows,
+          squareRenderer,
           canDragPiece: ({ piece }) => {
             if (!onMove || !game) return false;
             return piece.pieceType[0] === game.turn();
@@ -280,4 +299,6 @@ export default function Board({
       </AnimatePresence>
     </motion.div>
   );
-}
+});
+
+export default Board;

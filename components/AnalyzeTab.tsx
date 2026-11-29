@@ -29,7 +29,7 @@ import {
   UserPlus,
   Zap,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { analyzeGame, buildCoachRequest, getPlayerElo, momentId, puzzlesFromAnalysis } from "@/lib/analyzer";
 import { requestCoach, requestCoachChat } from "@/lib/coachClient";
 import { DEMO_GAME } from "@/lib/demoGame";
@@ -46,7 +46,7 @@ import {
   moveLabel,
 } from "@/lib/format";
 import { playChessSound, playMoveSanSound } from "@/lib/sound";
-import type { CoachChatMessage, CoachResponse, GameAnalysis, GameSummary, MoveAnalysis } from "@/lib/types";
+import type { CoachChatMessage, CoachResponse, Color, GameAnalysis, GameSummary, MoveAnalysis } from "@/lib/types";
 import Board from "./Board";
 import EvalChart from "./EvalChart";
 import { useStore } from "./store";
@@ -318,7 +318,6 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
       {!hasNames && !current && !progress && hydrated && (
         <div className="flex-1 min-h-0 flex items-center justify-center p-4 overflow-y-auto">
           <div className="w-full max-w-sm space-y-3">
-            {/* Coach Welcome Speech Bubble */}
             <div className="flex items-start gap-3">
               <div className="h-11 w-11 rounded-2xl bg-[#81B64C] border-b-3 border-[#5D8A33] text-white flex items-center justify-center shrink-0 shadow-sm">
                 <GraduationCap className="w-6 h-6" />
@@ -364,12 +363,7 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
               </form>
 
               <div className="pt-2 border-t border-white/[0.06]">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="w-full"
-                  onClick={runDemoGame}
-                >
+                <Button type="button" variant="secondary" className="w-full" onClick={runDemoGame}>
                   <Play className="w-4 h-4 text-[#81B64C] fill-current" />
                   <span>Nümunə Oyunu Yoxla (1 kliklə)</span>
                 </Button>
@@ -379,7 +373,7 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
         </div>
       )}
 
-      {/* Progress State WITH Live Chessboard Preview (Never a blank dark void!) */}
+      {/* Progress State WITH Live Chessboard Preview */}
       {progress && (
         <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-4 space-y-3">
           <div className="w-full max-w-[300px] opacity-85 pointer-events-none">
@@ -416,7 +410,7 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
         </div>
       )}
 
-      {/* Account Loading or Ready State (When no analysis is open yet) */}
+      {/* Account Loading or Ready State */}
       {hasNames && !current && !progress && (
         <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-5">
           {loadingGames ? (
@@ -469,7 +463,7 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
         right={
           <button
             type="button"
-            onClick={() => refreshGames()}
+            onClick={() => refreshGames(undefined, true)}
             disabled={loadingGames}
             className="h-8 px-2.5 rounded-xl bg-[#3B3834] hover:bg-[#45423D] text-xs font-bold text-[#81B64C] flex items-center gap-1.5 transition-colors disabled:opacity-50"
           >
@@ -590,13 +584,24 @@ function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
   return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
 
-function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: CoachResponse }) {
-  const { game, moves } = analysis;
-  const playerElo = useMemo(() => getPlayerElo(game), [game]);
-  const firstCriticalPly = analysis.critical[0]?.ply ?? -1;
-  const [ply, setPly] = useState<number>(firstCriticalPly);
-  const [subTab, setSubTab] = useState<SubTab>("coach");
-
+/** Isolated chat box so typing/voice input NEVER re-renders Board, EvalChart, or MoveList. */
+const CoachChatBox = memo(function CoachChatBox({
+  gameId,
+  ply,
+  boardFen,
+  playerElo,
+  userColor,
+  activeChatMove,
+  activeBubbleText,
+}: {
+  gameId: string;
+  ply: number;
+  boardFen: string;
+  playerElo: number;
+  userColor: Color;
+  activeChatMove?: MoveAnalysis;
+  activeBubbleText: string;
+}) {
   const [chatMessages, setChatMessages] = useState<CoachChatMessage[]>([]);
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
@@ -618,10 +623,6 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
   }, []);
 
   useEffect(() => {
-    setPly(analysis.critical[0]?.ply ?? -1);
-  }, [analysis.gameId, analysis.critical]);
-
-  useEffect(() => {
     setChatMessages([]);
     setChatInput("");
     setChatLoading(false);
@@ -632,68 +633,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
       setIsListening(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ply, analysis.gameId]);
-
-  const cur: MoveAnalysis | undefined = ply >= 0 ? moves[ply] : undefined;
-  const boardFen = cur ? cur.fenAfter : moves[0]?.fenBefore;
-  const next = moves[ply + 1];
-
-  const arrows = useMemo(() => {
-    if (cur && cur.loss >= 80 && cur.bestUci) {
-      return [
-        {
-          from: cur.bestUci.slice(0, 2),
-          to: cur.bestUci.slice(2, 4),
-          color: "rgba(129, 182, 76, 0.88)",
-        },
-      ];
-    }
-    return [];
-  }, [cur]);
-
-  const lastMove = useMemo(() => {
-    if (!cur || !cur.uci || cur.uci.length < 4) return null;
-    return {
-      from: cur.uci.slice(0, 2),
-      to: cur.uci.slice(2, 4),
-    };
-  }, [cur]);
-
-  const userMoves = moves.filter((m) => m.color === game.userColor);
-  const rushed = userMoves.filter((m) => m.rushed);
-  const mistakes = userMoves.filter((m) => m.classification === "mistake").length;
-  const blunders = userMoves.filter((m) => m.classification === "blunder").length;
-  const evalNow = cur ? cur.evalAfter : moves[0]?.evalBefore ?? 0;
-  const coachById = new Map(coach?.moments.map((m) => [m.id, m]) ?? []);
-
-  const navigatePly = (nextPly: number) => {
-    const clamped = Math.max(-1, Math.min(moves.length - 1, nextPly));
-    if (clamped === ply) return;
-    setPly(clamped);
-    if (clamped >= 0 && moves[clamped]) {
-      playMoveSanSound(moves[clamped].san);
-    } else {
-      playChessSound("move");
-    }
-  };
-
-  const activeChatMove: MoveAnalysis | undefined = cur ?? analysis.critical[0] ?? moves[0];
-
-  const activeBubbleText = useMemo(() => {
-    if (cur && cur.color === game.userColor && !cur.isBook && !cur.isForcedRecapture && !cur.isOnlyMove) {
-      const isGood = cur.loss <= 25;
-      if (isGood && cur.timeSpent != null && cur.timeSpent < 2.5 && cur.phase !== "opening") {
-        return `Gediş güclüdür (\`${cur.san}\`), amma cəmi **${cur.timeSpent.toFixed(1)} saniyəyə** oynadın — rəqibin cavabını həqiqətən hesabladın, yoxsa təsadüf oldu? Mikrofona toxun və nə düşündüyünü de.`;
-      }
-      if (isGood && cur.timeSpent != null && cur.timeSpent >= 12) {
-        return `Vaxt ayırdın (**${Math.round(cur.timeSpent)}s**), dəqiq hesabladın (\`${cur.san}\`). Kritik mövqedə tələsmədən ən güclü qərarı tapdın.`;
-      }
-      if (cur.timeSpent != null && cur.timeSpent > 60) {
-        return `Bu gedişə (\`${cur.san}\`) **${Math.round(cur.timeSpent)} saniyə** sərf etdin — saat intizamını qoru ki, sonluqda vaxt qıtlığına düşməyəsən.`;
-      }
-    }
-    return coach?.mainLesson.replace(/^Oyunun əsas dərsi:\s*/i, "") ?? "";
-  }, [cur, game.userColor, coach]);
+  }, [ply, gameId]);
 
   async function askCoachQuestion(questionText: string, mode: "chat" | "thought_diagnosis" = "chat") {
     const q = questionText.trim();
@@ -709,7 +649,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
         fen: activeChatMove ? activeChatMove.fenBefore : boardFen,
         playerElo,
         moveNumber: activeChatMove?.moveNumber,
-        color: activeChatMove?.color ?? game.userColor,
+        color: activeChatMove?.color ?? userColor,
         playedMove: activeChatMove?.san,
         bestMove: activeChatMove?.bestSan,
         classification: activeChatMove?.classification,
@@ -808,6 +748,204 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
     startWithLang(["az-AZ", "tr-TR", "en-US"], 0);
   }
 
+  return (
+    <div className="rounded-2xl bg-[#302E2B] border border-white/[0.06] p-3 space-y-2.5 shadow-sm">
+      <div className="flex items-start gap-2.5">
+        <div className="relative h-9 w-9 rounded-xl bg-[#81B64C] border-b-2 border-[#5D8A33] text-white flex items-center justify-center shrink-0 shadow-xs">
+          <GraduationCap className="w-5 h-5" />
+          <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-[#A3D96C] ring-2 ring-[#302E2B]" />
+        </div>
+        <div className="flex-1 rounded-2xl rounded-tl-xs bg-[#3B3834] border border-white/[0.07] p-2.5 text-xs font-medium text-[#F3F1EC]">
+          {renderFormattedMessage(activeBubbleText)}
+        </div>
+      </div>
+
+      {/* Wrapped Quick-Question Chips */}
+      <div className="flex flex-wrap gap-1.5">
+        {QUICK_QUESTIONS.map((qText) => (
+          <button
+            key={qText}
+            type="button"
+            disabled={chatLoading}
+            onClick={() => askCoachQuestion(qText, "chat")}
+            className="rounded-xl bg-[#3B3834] hover:bg-[#47433F] border-b-2 border-[#22201E] active:translate-y-[1px] px-2.5 py-1.5 text-[11px] font-bold text-[#F3F1EC] transition-all disabled:opacity-45"
+          >
+            {qText}
+          </button>
+        ))}
+      </div>
+
+      {/* In-Place Chat Thread */}
+      {(chatMessages.length > 0 || chatLoading) && (
+        <div className="space-y-2 pt-0.5">
+          {chatMessages.map((m, idx) => (
+            <div key={idx} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
+              <div
+                className={`max-w-[92%] rounded-2xl px-3 py-2 text-xs leading-relaxed ${
+                  m.role === "user"
+                    ? "bg-[#81B64C] text-white font-bold rounded-br-xs"
+                    : "bg-[#262421] border border-white/[0.07] text-[#F3F1EC] rounded-bl-xs"
+                }`}
+              >
+                {m.mode === "thought_diagnosis" && m.role === "user" && (
+                  <span className="block text-[10px] uppercase tracking-wider text-white/80 font-extrabold mb-0.5">
+                    Sənin düşüncən:
+                  </span>
+                )}
+                {m.role === "assistant" ? renderFormattedMessage(m.text) : m.text}
+              </div>
+            </div>
+          ))}
+          {chatLoading && (
+            <div className="rounded-2xl bg-[#262421] border border-white/[0.06] p-2.5 space-y-1.5 max-w-[85%]">
+              <Skeleton className="h-3 w-44" />
+              <Skeleton className="h-3 w-32" />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 1-Tap Coach Chat Input Bar + Voice Thought-Process Diagnosis Mic */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          askCoachQuestion(chatInput, "chat");
+        }}
+        className="flex items-center gap-1.5"
+      >
+        <button
+          type="button"
+          onClick={toggleVoiceRecording}
+          disabled={!speechSupported || chatLoading}
+          aria-label={isListening ? "Səsi dayandır" : "Niyə bunu oynadın? (Səslə izah et)"}
+          title={
+            !speechSupported
+              ? "Səsli daxiletmə bu brauzerdə dəstəklənmir — fikrini mətnlə yaz"
+              : isListening
+                ? "Dayandırmaq və göndərmək üçün toxun"
+                : "Niyə bunu oynadın? (5-10 san səslə izah et)"
+          }
+          className={`h-9 w-9 rounded-xl flex items-center justify-center transition-all shrink-0 ${
+            isListening
+              ? "bg-[#E05A47] text-white border-b-2 border-[#B33F2E] animate-pulse"
+              : "bg-[#3B3834] hover:bg-[#47433F] text-[#F7B731] border-b-2 border-[#22201E] active:translate-y-[1px] disabled:opacity-35 disabled:pointer-events-none"
+          }`}
+        >
+          {isListening ? <Square className="w-3.5 h-3.5 fill-current" /> : <Mic className="w-4 h-4" />}
+        </button>
+
+        <input
+          value={chatInput}
+          onChange={(e) => setChatInput(e.target.value)}
+          placeholder={
+            isListening ? "Dinlənilir: Niyə bunu oynadın?..." : "Niyə bunu oynadın? və ya sual ver..."
+          }
+          disabled={chatLoading}
+          className="flex-1 h-9 rounded-xl bg-[#262421] border border-white/[0.08] px-3 text-xs text-[#F3F1EC] placeholder:text-[#858079] outline-none focus:border-[#81B64C] transition-colors"
+        />
+        <button
+          type="submit"
+          disabled={!chatInput.trim() || chatLoading}
+          aria-label="Göndər"
+          className="h-9 w-9 rounded-xl bg-[#81B64C] hover:bg-[#8CC255] border-b-2 border-[#5D8A33] active:translate-y-[1px] text-white flex items-center justify-center transition-all disabled:opacity-40 shrink-0"
+        >
+          <SendHorizontal className="w-4 h-4" />
+        </button>
+      </form>
+    </div>
+  );
+});
+
+function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: CoachResponse }) {
+  const { game, moves } = analysis;
+  const playerElo = useMemo(() => getPlayerElo(game), [game]);
+  const firstCriticalPly = analysis.critical[0]?.ply ?? -1;
+  const [ply, setPly] = useState<number>(firstCriticalPly);
+  const [subTab, setSubTab] = useState<SubTab>("coach");
+
+  useEffect(() => {
+    setPly(analysis.critical[0]?.ply ?? -1);
+  }, [analysis.gameId, analysis.critical]);
+
+  const cur: MoveAnalysis | undefined = ply >= 0 ? moves[ply] : undefined;
+  const boardFen = cur ? cur.fenAfter : moves[0]?.fenBefore;
+  const next = moves[ply + 1];
+
+  const arrows = useMemo(() => {
+    if (cur && cur.loss >= 80 && cur.bestUci) {
+      return [
+        {
+          from: cur.bestUci.slice(0, 2),
+          to: cur.bestUci.slice(2, 4),
+          color: "rgba(129, 182, 76, 0.88)",
+        },
+      ];
+    }
+    return [];
+  }, [cur]);
+
+  const lastMove = useMemo(() => {
+    if (!cur || !cur.uci || cur.uci.length < 4) return null;
+    return {
+      from: cur.uci.slice(0, 2),
+      to: cur.uci.slice(2, 4),
+    };
+  }, [cur]);
+
+  const { rushed, mistakes, blunders } = useMemo(() => {
+    const userMoves = moves.filter((m) => m.color === game.userColor);
+    return {
+      rushed: userMoves.filter((m) => m.rushed),
+      mistakes: userMoves.filter((m) => m.classification === "mistake").length,
+      blunders: userMoves.filter((m) => m.classification === "blunder").length,
+    };
+  }, [moves, game.userColor]);
+
+  const evalNow = cur ? cur.evalAfter : moves[0]?.evalBefore ?? 0;
+  const coachById = useMemo(
+    () => new Map(coach?.moments.map((m) => [m.id, m]) ?? []),
+    [coach],
+  );
+
+  const navigatePly = useCallback(
+    (nextPly: number) => {
+      const clamped = Math.max(-1, Math.min(moves.length - 1, nextPly));
+      setPly((prev) => {
+        if (clamped === prev) return prev;
+        if (clamped >= 0 && moves[clamped]) {
+          playMoveSanSound(moves[clamped].san);
+        } else {
+          playChessSound("move");
+        }
+        return clamped;
+      });
+    },
+    [moves],
+  );
+
+  const activeChatMove: MoveAnalysis | undefined = cur ?? analysis.critical[0] ?? moves[0];
+
+  const activeBubbleText = useMemo(() => {
+    if (cur && cur.color === game.userColor && !cur.isBook && !cur.isForcedRecapture && !cur.isOnlyMove) {
+      const isGood = cur.loss <= 25;
+      if (isGood && cur.timeSpent != null && cur.timeSpent < 2.5 && cur.phase !== "opening") {
+        return `Gediş güclüdür (\`${cur.san}\`), amma cəmi **${cur.timeSpent.toFixed(1)} saniyəyə** oynadın — rəqibin cavabını həqiqətən hesabladın, yoxsa təsadüf oldu? Mikrofona toxun və nə düşündüyünü de.`;
+      }
+      if (isGood && cur.timeSpent != null && cur.timeSpent >= 12) {
+        return `Vaxt ayırdın (**${Math.round(cur.timeSpent)}s**), dəqiq hesabladın (\`${cur.san}\`). Kritik mövqedə tələsmədən ən güclü qərarı tapdın.`;
+      }
+      if (cur.timeSpent != null && cur.timeSpent > 60) {
+        return `Bu gedişə (\`${cur.san}\`) **${Math.round(cur.timeSpent)} saniyə** sərf etdin — saat intizamını qoru ki, sonluqda vaxt qıtlığına düşməyəsən.`;
+      }
+    }
+    return coach?.mainLesson.replace(/^Oyunun əsas dərsi:\s*/i, "") ?? "";
+  }, [cur, game.userColor, coach]);
+
+  const movePairIndices = useMemo(
+    () => Array.from({ length: Math.ceil(moves.length / 2) }, (_, i) => i),
+    [moves.length],
+  );
+
   const subTabBar = (
     <div className="p-1 rounded-xl bg-[#302E2B] border border-white/[0.06] grid grid-cols-3">
       {(
@@ -845,10 +983,9 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
 
   return (
     <div className="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[minmax(330px,440px)_1fr] md:gap-4 md:px-4 md:py-3 overflow-hidden">
-      {/* LEFT / TOP SECTION: Chessboard + Move Transport (+ Mobile Sub-Tab Switcher) */}
+      {/* LEFT / TOP SECTION: Chessboard + Move Transport */}
       <div className="shrink-0 px-2.5 pt-1.5 pb-1.5 md:p-0 border-b md:border-b-0 border-white/[0.06] bg-[#262421] flex flex-col">
-        {/* Responsive Board Container: compact on mobile vertical split, generous on desktop 2-column layout */}
-        <div className="flex gap-1.5 items-stretch w-full max-w-[min(100%,35dvh)] md:max-w-[430px] mx-auto">
+        <div className="flex gap-1.5 items-stretch w-full max-w-[min(100%,36dvh)] md:max-w-[430px] mx-auto">
           <EvalBar cp={evalNow} flip={game.userColor === "b"} />
           <div className="flex-1 min-w-0">
             <Board
@@ -929,407 +1066,291 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
         <div className="mt-1.5 md:hidden">{subTabBar}</div>
       </div>
 
-      {/* RIGHT / LOWER PANEL: Desktop Sub-Tab Switcher + Scrollable Coach, Moves, or Summary */}
+      {/* RIGHT / LOWER PANEL: Instant 0ms sub-tab switching */}
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
         <div className="hidden md:block shrink-0 mb-2.5">{subTabBar}</div>
 
         <div className="flex-1 min-h-0 overflow-y-auto px-3 md:px-0 py-2.5 md:py-0 no-scrollbar">
-          <AnimatePresence mode="wait" initial={false}>
-            {subTab === "coach" && (
-              <motion.div
-                key="coach"
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.14 }}
-                className="space-y-2.5 pb-4"
-              >
-                {!coach ? (
-                  <Card>
-                    <div className="flex items-center gap-3 mb-2.5">
-                      <Spinner className="text-[#81B64C]" />
-                      <span className="text-xs font-bold text-[#D1CCC4]">Məşqçi əsas səhvlərini hazırlayır…</span>
-                    </div>
-                    <div className="space-y-2">
-                      <Skeleton className="h-14 w-full" />
-                      <Skeleton className="h-16 w-full" />
-                    </div>
-                  </Card>
-                ) : (
-                  <>
-                    {/* Friendly Coach Speech Bubble + Quick Chat */}
-                    <div className="rounded-2xl bg-[#302E2B] border border-white/[0.06] p-3 space-y-2.5 shadow-sm">
-                      <div className="flex items-start gap-2.5">
-                        <div className="relative h-9 w-9 rounded-xl bg-[#81B64C] border-b-2 border-[#5D8A33] text-white flex items-center justify-center shrink-0 shadow-xs">
-                          <GraduationCap className="w-5 h-5" />
-                          <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-[#A3D96C] ring-2 ring-[#302E2B]" />
-                        </div>
-                        <div className="flex-1 rounded-2xl rounded-tl-xs bg-[#3B3834] border border-white/[0.07] p-2.5 text-xs font-medium text-[#F3F1EC]">
-                          {renderFormattedMessage(activeBubbleText)}
-                        </div>
-                      </div>
+          {subTab === "coach" && (
+            <div className="space-y-2.5 pb-4">
+              {!coach ? (
+                <Card>
+                  <div className="flex items-center gap-3 mb-2.5">
+                    <Spinner className="text-[#81B64C]" />
+                    <span className="text-xs font-bold text-[#D1CCC4]">Məşqçi əsas səhvlərini hazırlayır…</span>
+                  </div>
+                  <div className="space-y-2">
+                    <Skeleton className="h-14 w-full" />
+                    <Skeleton className="h-16 w-full" />
+                  </div>
+                </Card>
+              ) : (
+                <>
+                  <CoachChatBox
+                    gameId={analysis.gameId}
+                    ply={ply}
+                    boardFen={boardFen}
+                    playerElo={playerElo}
+                    userColor={game.userColor}
+                    activeChatMove={activeChatMove}
+                    activeBubbleText={activeBubbleText}
+                  />
 
-                      {/* Wrapped Quick-Question Chips */}
-                      <div className="flex flex-wrap gap-1.5">
-                        {QUICK_QUESTIONS.map((qText) => (
-                          <button
-                            key={qText}
-                            type="button"
-                            disabled={chatLoading}
-                            onClick={() => askCoachQuestion(qText, "chat")}
-                            className="rounded-xl bg-[#3B3834] hover:bg-[#47433F] border-b-2 border-[#22201E] active:translate-y-[1px] px-2.5 py-1.5 text-[11px] font-bold text-[#F3F1EC] transition-all disabled:opacity-45"
-                          >
-                            {qText}
-                          </button>
-                        ))}
-                      </div>
-
-                      {/* In-Place Chat Thread */}
-                      {(chatMessages.length > 0 || chatLoading) && (
-                        <div className="space-y-2 pt-0.5">
-                          {chatMessages.map((m, idx) => (
-                            <div
-                              key={idx}
-                              className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
-                            >
-                              <div
-                                className={`max-w-[92%] rounded-2xl px-3 py-2 text-xs leading-relaxed ${
-                                  m.role === "user"
-                                    ? "bg-[#81B64C] text-white font-bold rounded-br-xs"
-                                    : "bg-[#262421] border border-white/[0.07] text-[#F3F1EC] rounded-bl-xs"
-                                }`}
-                              >
-                                {m.mode === "thought_diagnosis" && m.role === "user" && (
-                                  <span className="block text-[10px] uppercase tracking-wider text-white/80 font-extrabold mb-0.5">
-                                    Sənin düşüncən:
-                                  </span>
-                                )}
-                                {m.role === "assistant" ? renderFormattedMessage(m.text) : m.text}
-                              </div>
-                            </div>
-                          ))}
-                          {chatLoading && (
-                            <div className="rounded-2xl bg-[#262421] border border-white/[0.06] p-2.5 space-y-1.5 max-w-[85%]">
-                              <Skeleton className="h-3 w-44" />
-                              <Skeleton className="h-3 w-32" />
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {/* 1-Tap Coach Chat Input Bar + Voice Thought-Process Diagnosis Mic */}
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          askCoachQuestion(chatInput, "chat");
+                  {/* Critical & Timing Moment Cards */}
+                  {analysis.critical.map((m) => {
+                    const ex = coachById.get(momentId(analysis.gameId, m.ply));
+                    const isSelected = ply === m.ply;
+                    const isGoodTimingMove = m.loss <= 25;
+                    const isFastGood = isGoodTimingMove && m.timeSpent != null && m.timeSpent < 2.5;
+                    const isThoughtfulGood = isGoodTimingMove && m.timeSpent != null && m.timeSpent >= 12;
+                    return (
+                      <div
+                        key={m.ply}
+                        onClick={() => navigatePly(m.ply)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") navigatePly(m.ply);
                         }}
-                        className="flex items-center gap-1.5"
+                        className={`cursor-pointer rounded-2xl border p-3.5 space-y-2 transition-all active:scale-[0.99] ${
+                          isSelected
+                            ? "bg-[#383531] border-[#81B64C]/65 ring-1 ring-[#81B64C]/35 shadow-sm"
+                            : "bg-[#302E2B] border-white/[0.06]"
+                        }`}
                       >
-                        <button
-                          type="button"
-                          onClick={toggleVoiceRecording}
-                          disabled={!speechSupported || chatLoading}
-                          aria-label={isListening ? "Səsi dayandır" : "Niyə bunu oynadın? (Səslə izah et)"}
-                          title={
-                            !speechSupported
-                              ? "Səsli daxiletmə bu brauzerdə dəstəklənmir — fikrini mətnlə yaz"
-                              : isListening
-                                ? "Dayandırmaq və göndərmək üçün toxun"
-                                : "Niyə bunu oynadın? (5-10 san səslə izah et)"
-                          }
-                          className={`h-9 w-9 rounded-xl flex items-center justify-center transition-all shrink-0 ${
-                            isListening
-                              ? "bg-[#E05A47] text-white border-b-2 border-[#B33F2E] animate-pulse"
-                              : "bg-[#3B3834] hover:bg-[#47433F] text-[#F7B731] border-b-2 border-[#22201E] active:translate-y-[1px] disabled:opacity-35 disabled:pointer-events-none"
-                          }`}
-                        >
-                          {isListening ? <Square className="w-3.5 h-3.5 fill-current" /> : <Mic className="w-4 h-4" />}
-                        </button>
-
-                        <input
-                          value={chatInput}
-                          onChange={(e) => setChatInput(e.target.value)}
-                          placeholder={
-                            isListening ? "Dinlənilir: Niyə bunu oynadın?..." : "Niyə bunu oynadın? və ya sual ver..."
-                          }
-                          disabled={chatLoading}
-                          className="flex-1 h-9 rounded-xl bg-[#262421] border border-white/[0.08] px-3 text-xs text-[#F3F1EC] placeholder:text-[#858079] outline-none focus:border-[#81B64C] transition-colors"
-                        />
-                        <button
-                          type="submit"
-                          disabled={!chatInput.trim() || chatLoading}
-                          aria-label="Göndər"
-                          className="h-9 w-9 rounded-xl bg-[#81B64C] hover:bg-[#8CC255] border-b-2 border-[#5D8A33] active:translate-y-[1px] text-white flex items-center justify-center transition-all disabled:opacity-40 shrink-0"
-                        >
-                          <SendHorizontal className="w-4 h-4" />
-                        </button>
-                      </form>
-                    </div>
-
-                    {/* Critical & Timing Moment Cards */}
-                    {analysis.critical.map((m) => {
-                      const ex = coachById.get(momentId(analysis.gameId, m.ply));
-                      const isSelected = ply === m.ply;
-                      const isGoodTimingMove = m.loss <= 25;
-                      const isFastGood = isGoodTimingMove && m.timeSpent != null && m.timeSpent < 2.5;
-                      const isThoughtfulGood = isGoodTimingMove && m.timeSpent != null && m.timeSpent >= 12;
-                      return (
-                        <div
-                          key={m.ply}
-                          onClick={() => navigatePly(m.ply)}
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") navigatePly(m.ply);
-                          }}
-                          className={`cursor-pointer rounded-2xl border p-3.5 space-y-2 transition-all active:scale-[0.99] ${
-                            isSelected
-                              ? "bg-[#383531] border-[#81B64C]/65 ring-1 ring-[#81B64C]/35 shadow-sm"
-                              : "bg-[#302E2B] border-white/[0.06]"
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono-num text-xs font-extrabold flex items-center gap-1.5">
-                              {isGoodTimingMove ? (
-                                <>
-                                  <span className="text-[#A3D96C]">{moveLabel(m.moveNumber, m.color, m.san)}</span>
-                                  <AnnotationBadge classification={m.classification} />
-                                </>
-                              ) : (
-                                <>
-                                  <span className="text-[#F58273]">{moveLabel(m.moveNumber, m.color, m.san)}</span>
-                                  <AnnotationBadge classification={m.classification} />
-                                  <ArrowRight className="w-3.5 h-3.5 text-[#9E9992]" />
-                                  <span className="text-[#A3D96C]">{m.bestSan}</span>
-                                </>
-                              )}
-                            </span>
-                            <span className="flex items-center gap-1.5 shrink-0 font-mono-num">
-                              {m.timeSpent != null && (m.rushed || isGoodTimingMove || m.timeSpent > 60) && (
-                                <Badge tone="yellow">
-                                  <Flame className="w-3 h-3 text-[#F7B731] fill-current" />
-                                  {fmtSec(m.timeSpent)}
-                                </Badge>
-                              )}
-                              {isGoodTimingMove ? (
-                                <Badge tone={isFastGood ? "yellow" : isThoughtfulGood ? "green" : "orange"}>
-                                  {isFastGood ? "Təsadüf, yoxsa plan?" : isThoughtfulGood ? "Dəqiq hesablama" : "Saat intizamı"}
-                                </Badge>
-                              ) : (
-                                <Badge tone={m.loss >= 300 ? "red" : "orange"}>
-                                  {m.loss >= 300 ? "Kobud səhv" : "Səhv"}
-                                </Badge>
-                              )}
-                            </span>
-                          </div>
-                          {ex && (
-                            <div className="text-xs space-y-1 text-[#D1CCC4] leading-relaxed pt-1 border-t border-white/[0.05]">
-                              {isGoodTimingMove ? (
-                                <p>
-                                  <span className="text-[#FCD34D] font-bold">Məşqçi rəyi: </span>
-                                  {renderFormattedInline(ex.behavior || ex.whyBest)}
-                                </p>
-                              ) : (
-                                <>
-                                  <p>
-                                    <span className="text-[#F58273] font-bold">Səhv: </span>
-                                    {renderFormattedInline(ex.whyBad)}
-                                  </p>
-                                  <p>
-                                    <span className="text-[#A3D96C] font-bold">Daha yaxşı: </span>
-                                    {renderFormattedInline(ex.whyBest)}
-                                  </p>
-                                </>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </>
-                )}
-              </motion.div>
-            )}
-
-            {subTab === "moves" && (
-              <motion.div
-                key="moves"
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.14 }}
-                className="space-y-2.5 pb-4"
-              >
-                <Card className="!p-2.5">
-                  <EvalChart moves={moves} current={ply} onSelect={navigatePly} />
-                  <div className="flex items-center justify-center gap-4 text-[11px] font-medium text-[#B2ADA6] mt-1.5">
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#F7B731]" /> Tələsik
-                    </span>
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#E05A47]" /> Kobud səhv
-                    </span>
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B]" /> Səhv
-                    </span>
-                  </div>
-                </Card>
-
-                <Card className="!p-2.5">
-                  <div className="grid grid-cols-[2.2rem_1fr_1fr] gap-x-1.5 gap-y-1 text-xs font-mono-num">
-                    {Array.from({ length: Math.ceil(moves.length / 2) }).map((_, i) => (
-                      <MoveRow
-                        key={i}
-                        n={i + 1}
-                        w={moves[i * 2]}
-                        b={moves[i * 2 + 1]}
-                        ply={ply}
-                        onSelect={navigatePly}
-                      />
-                    ))}
-                  </div>
-                </Card>
-              </motion.div>
-            )}
-
-            {subTab === "summary" && (
-              <motion.div
-                key="summary"
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.14 }}
-                className="space-y-2.5 pb-4"
-              >
-                <div className="grid grid-cols-4 gap-1.5">
-                  <Stat label="Dəqiqlik" value={<span className="text-[#A3D96C]">{analysis.accuracy}%</span>} />
-                  <Stat label="Səhv" value={<span className="text-[#FBBF24]">{mistakes}</span>} />
-                  <Stat label="Kobud" value={<span className="text-[#F58273]">{blunders}</span>} />
-                  <Stat label="Tələsik" value={<span className="text-[#FCD34D]">{rushed.length}</span>} />
-                </div>
-
-                {/* Rushed errors */}
-                <Card
-                  title="Tələsik Gedişlər"
-                  icon={<Flame className="w-4 h-4 text-[#F7B731] fill-current" />}
-                  right={<Badge tone="yellow">{rushed.length}</Badge>}
-                >
-                  {!analysis.hasClock ? (
-                    <p className="text-xs text-[#B2ADA6]">Bu oyunda saat məlumatı yoxdur.</p>
-                  ) : rushed.length === 0 ? (
-                    <p className="text-xs text-[#A3D96C] font-semibold flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 shrink-0 text-[#81B64C]" />
-                      <span>Əla! 3 saniyədən az düşünərək edilən ciddi səhv yoxdur.</span>
-                    </p>
-                  ) : (
-                    <ul className="space-y-2">
-                      {rushed.map((m) => (
-                        <li key={m.ply}>
-                          <button
-                            type="button"
-                            onClick={() => navigatePly(m.ply)}
-                            className="w-full rounded-xl bg-[#262421] border border-[#F7B731]/25 p-2.5 text-left transition-all active:scale-[0.99]"
-                          >
-                            <div className="flex items-center justify-between text-xs">
-                              <span className="font-bold font-mono-num text-[#F3F1EC] flex items-center gap-1.5">
-                                <span>Gediş {m.moveNumber}: {m.san}</span>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono-num text-xs font-extrabold flex items-center gap-1.5">
+                            {isGoodTimingMove ? (
+                              <>
+                                <span className="text-[#A3D96C]">{moveLabel(m.moveNumber, m.color, m.san)}</span>
                                 <AnnotationBadge classification={m.classification} />
-                              </span>
-                              <Badge tone="yellow" className="font-mono-num">
+                              </>
+                            ) : (
+                              <>
+                                <span className="text-[#F58273]">{moveLabel(m.moveNumber, m.color, m.san)}</span>
+                                <AnnotationBadge classification={m.classification} />
+                                <ArrowRight className="w-3.5 h-3.5 text-[#9E9992]" />
+                                <span className="text-[#A3D96C]">{m.bestSan}</span>
+                              </>
+                            )}
+                          </span>
+                          <span className="flex items-center gap-1.5 shrink-0 font-mono-num">
+                            {m.timeSpent != null && (m.rushed || isGoodTimingMove || m.timeSpent > 60) && (
+                              <Badge tone="yellow">
                                 <Flame className="w-3 h-3 text-[#F7B731] fill-current" />
                                 {fmtSec(m.timeSpent)}
                               </Badge>
-                            </div>
-                            <div className="flex items-center gap-4 mt-1 text-[11px] text-[#B2ADA6] font-mono-num">
-                              <span className="flex items-center gap-1">
-                                <Clock className="w-3 h-3 text-[#9E9992]" />
-                                Saat: {fmtClock(m.clockAfter)}
-                              </span>
-                              <span className="flex items-center gap-1 font-sans">
-                                <MapPin className="w-3 h-3 text-[#9E9992]" />
-                                {PHASE_LABEL[m.phase]}
-                              </span>
-                            </div>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </Card>
+                            )}
+                            {isGoodTimingMove ? (
+                              <Badge tone={isFastGood ? "yellow" : isThoughtfulGood ? "green" : "orange"}>
+                                {isFastGood
+                                  ? "Təsadüf, yoxsa plan?"
+                                  : isThoughtfulGood
+                                    ? "Dəqiq hesablama"
+                                    : "Saat intizamı"}
+                              </Badge>
+                            ) : (
+                              <Badge tone={m.loss >= 300 ? "red" : "orange"}>
+                                {m.loss >= 300 ? "Kobud səhv" : "Səhv"}
+                              </Badge>
+                            )}
+                          </span>
+                        </div>
+                        {ex && (
+                          <div className="text-xs space-y-1 text-[#D1CCC4] leading-relaxed pt-1 border-t border-white/[0.05]">
+                            {isGoodTimingMove ? (
+                              <p>
+                                <span className="text-[#FCD34D] font-bold">Məşqçi rəyi: </span>
+                                {renderFormattedInline(ex.behavior || ex.whyBest)}
+                              </p>
+                            ) : (
+                              <>
+                                <p>
+                                  <span className="text-[#F58273] font-bold">Səhv: </span>
+                                  {renderFormattedInline(ex.whyBad)}
+                                </p>
+                                <p>
+                                  <span className="text-[#A3D96C] font-bold">Daha yaxşı: </span>
+                                  {renderFormattedInline(ex.whyBest)}
+                                </p>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+          )}
 
-                {/* Opening Deviation */}
-                {analysis.deviation && <DeviationCard analysis={analysis} onJump={navigatePly} />}
-
-                {/* Phase Breakdown */}
-                <Card title="Oyun Mərhələləri" icon={<Layers className="w-4 h-4 text-[#58B4EE]" />}>
-                  <div className="overflow-x-auto -mx-1">
-                    <table className="w-full text-xs">
-                      <thead>
-                        <tr className="text-[11px] text-[#9E9992]">
-                          <th className="text-left font-medium px-1 pb-2">Mərhələ</th>
-                          <th className="font-medium pb-2">Dəqiqlik</th>
-                          <th className="font-medium pb-2">Orta vaxt</th>
-                          <th className="font-medium pb-2">Səhv</th>
-                          <th className="font-medium pb-2">Tələsik</th>
-                        </tr>
-                      </thead>
-                      <tbody className="font-mono-num">
-                        {analysis.phaseStats.map((p) => (
-                          <tr key={p.phase} className="border-t border-white/[0.06] text-center">
-                            <td className="text-left px-1 py-2 font-sans font-bold text-[#F3F1EC]">
-                              {PHASE_LABEL[p.phase]}
-                            </td>
-                            <td>{p.moves ? `${p.accuracy}%` : "—"}</td>
-                            <td>{fmtSec(p.avgTime)}</td>
-                            <td>{p.mistakes + p.blunders}</td>
-                            <td className={p.rushed ? "text-[#FCD34D] font-bold" : ""}>{p.rushed}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </Card>
-
-                <div className="flex justify-end px-1">
-                  <a
-                    href={game.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs text-[#A3D96C] hover:underline inline-flex items-center gap-1.5 font-bold"
-                  >
-                    <span>Oyunu platformada aç</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+          {subTab === "moves" && (
+            <div className="space-y-2.5 pb-4">
+              <Card className="!p-2.5">
+                <EvalChart moves={moves} current={ply} onSelect={navigatePly} />
+                <div className="flex items-center justify-center gap-4 text-[11px] font-medium text-[#B2ADA6] mt-1.5">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#F7B731]" /> Tələsik
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#E05A47]" /> Kobud səhv
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#F59E0B]" /> Səhv
+                  </span>
                 </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+              </Card>
+
+              <Card className="!p-2.5">
+                <div className="grid grid-cols-[2.2rem_1fr_1fr] gap-x-1.5 gap-y-1 text-xs font-mono-num">
+                  {movePairIndices.map((i) => (
+                    <MoveRow
+                      key={i}
+                      n={i + 1}
+                      w={moves[i * 2]}
+                      b={moves[i * 2 + 1]}
+                      activeW={ply === i * 2}
+                      activeB={ply === i * 2 + 1}
+                      onSelect={navigatePly}
+                    />
+                  ))}
+                </div>
+              </Card>
+            </div>
+          )}
+
+          {subTab === "summary" && (
+            <div className="space-y-2.5 pb-4">
+              <div className="grid grid-cols-4 gap-1.5">
+                <Stat label="Dəqiqlik" value={<span className="text-[#A3D96C]">{analysis.accuracy}%</span>} />
+                <Stat label="Səhv" value={<span className="text-[#FBBF24]">{mistakes}</span>} />
+                <Stat label="Kobud" value={<span className="text-[#F58273]">{blunders}</span>} />
+                <Stat label="Tələsik" value={<span className="text-[#FCD34D]">{rushed.length}</span>} />
+              </div>
+
+              <Card
+                title="Tələsik Gedişlər"
+                icon={<Flame className="w-4 h-4 text-[#F7B731] fill-current" />}
+                right={<Badge tone="yellow">{rushed.length}</Badge>}
+              >
+                {!analysis.hasClock ? (
+                  <p className="text-xs text-[#B2ADA6]">Bu oyunda saat məlumatı yoxdur.</p>
+                ) : rushed.length === 0 ? (
+                  <p className="text-xs text-[#A3D96C] font-semibold flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-[#81B64C]" />
+                    <span>Əla! 3 saniyədən az düşünərək edilən ciddi səhv yoxdur.</span>
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {rushed.map((m) => (
+                      <li key={m.ply}>
+                        <button
+                          type="button"
+                          onClick={() => navigatePly(m.ply)}
+                          className="w-full rounded-xl bg-[#262421] border border-[#F7B731]/25 p-2.5 text-left transition-all active:scale-[0.99]"
+                        >
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold font-mono-num text-[#F3F1EC] flex items-center gap-1.5">
+                              <span>
+                                Gediş {m.moveNumber}: {m.san}
+                              </span>
+                              <AnnotationBadge classification={m.classification} />
+                            </span>
+                            <Badge tone="yellow" className="font-mono-num">
+                              <Flame className="w-3 h-3 text-[#F7B731] fill-current" />
+                              {fmtSec(m.timeSpent)}
+                            </Badge>
+                          </div>
+                          <div className="flex items-center gap-4 mt-1 text-[11px] text-[#B2ADA6] font-mono-num">
+                            <span className="flex items-center gap-1">
+                              <Clock className="w-3 h-3 text-[#9E9992]" />
+                              Saat: {fmtClock(m.clockAfter)}
+                            </span>
+                            <span className="flex items-center gap-1 font-sans">
+                              <MapPin className="w-3 h-3 text-[#9E9992]" />
+                              {PHASE_LABEL[m.phase]}
+                            </span>
+                          </div>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
+
+              {analysis.deviation && <DeviationCard analysis={analysis} onJump={navigatePly} />}
+
+              <Card title="Oyun Mərhələləri" icon={<Layers className="w-4 h-4 text-[#58B4EE]" />}>
+                <div className="overflow-x-auto -mx-1">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="text-[11px] text-[#9E9992]">
+                        <th className="text-left font-medium px-1 pb-2">Mərhələ</th>
+                        <th className="font-medium pb-2">Dəqiqlik</th>
+                        <th className="font-medium pb-2">Orta vaxt</th>
+                        <th className="font-medium pb-2">Səhv</th>
+                        <th className="font-medium pb-2">Tələsik</th>
+                      </tr>
+                    </thead>
+                    <tbody className="font-mono-num">
+                      {analysis.phaseStats.map((p) => (
+                        <tr key={p.phase} className="border-t border-white/[0.06] text-center">
+                          <td className="text-left px-1 py-2 font-sans font-bold text-[#F3F1EC]">
+                            {PHASE_LABEL[p.phase]}
+                          </td>
+                          <td>{p.moves ? `${p.accuracy}%` : "—"}</td>
+                          <td>{fmtSec(p.avgTime)}</td>
+                          <td>{p.mistakes + p.blunders}</td>
+                          <td className={p.rushed ? "text-[#FCD34D] font-bold" : ""}>{p.rushed}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+
+              <div className="flex justify-end px-1">
+                <a
+                  href={game.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs text-[#A3D96C] hover:underline inline-flex items-center gap-1.5 font-bold"
+                >
+                  <span>Oyunu platformada aç</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
 }
 
-function MoveRow({
+const MoveRow = memo(function MoveRow({
   n,
   w,
   b,
-  ply,
+  activeW,
+  activeB,
   onSelect,
 }: {
   n: number;
   w?: MoveAnalysis;
   b?: MoveAnalysis;
-  ply: number;
+  activeW: boolean;
+  activeB: boolean;
   onSelect: (p: number) => void;
 }) {
-  const cell = (m?: MoveAnalysis) =>
+  const cell = (m: MoveAnalysis | undefined, active: boolean) =>
     m ? (
       <button
         type="button"
         onClick={() => onSelect(m.ply)}
         className={`text-left rounded-lg px-2 py-1 flex items-center justify-between transition-colors ${
-          ply === m.ply ? "bg-[#81B64C]/25 ring-1 ring-[#81B64C]/50" : "hover:bg-white/[0.05]"
+          active ? "bg-[#81B64C]/25 ring-1 ring-[#81B64C]/50" : "hover:bg-white/[0.05]"
         } ${CLASS_COLOR[m.classification]}`}
       >
         <span className="inline-flex items-center gap-1 font-bold">
@@ -1351,13 +1372,13 @@ function MoveRow({
   return (
     <>
       <span className="text-[#858079] py-1 font-semibold">{n}.</span>
-      {cell(w)}
-      {cell(b)}
+      {cell(w, activeW)}
+      {cell(b, activeB)}
     </>
   );
-}
+});
 
-function EvalBar({ cp, flip }: { cp: number; flip: boolean }) {
+const EvalBar = memo(function EvalBar({ cp, flip }: { cp: number; flip: boolean }) {
   const pct = 50 + 50 * (2 / (1 + Math.exp(-0.004 * cp)) - 1);
   return (
     <div
@@ -1372,7 +1393,7 @@ function EvalBar({ cp, flip }: { cp: number; flip: boolean }) {
       />
     </div>
   );
-}
+});
 
 function DeviationCard({ analysis, onJump }: { analysis: GameAnalysis; onJump: (p: number) => void }) {
   const d = analysis.deviation!;

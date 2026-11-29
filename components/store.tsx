@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { validateAndEnrichPuzzle } from "@/lib/analyzer";
-import { fetchAllGames } from "@/lib/fetchGames";
+import { clearGamesMemoryCache, fetchAllGames } from "@/lib/fetchGames";
 import { KEYS, load, save } from "@/lib/storage";
 import type { CoachResponse, GameAnalysis, GameSummary, Puzzle } from "@/lib/types";
 
@@ -20,7 +20,7 @@ interface Store {
   usernames: Usernames;
   setUsernames: (u: Usernames) => void;
   switchAccount: (u: Usernames) => Promise<GameSummary[]>;
-  refreshGames: (u?: Usernames) => Promise<GameSummary[]>;
+  refreshGames: (u?: Usernames, force?: boolean) => Promise<GameSummary[]>;
   loadingGames: boolean;
   accountErrors: string[];
   clearAccountErrors: () => void;
@@ -38,6 +38,7 @@ interface Store {
 }
 
 const Ctx = createContext<Store | null>(null);
+const GAMES_STORAGE_TTL_MS = 5 * 60 * 1000;
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
@@ -50,27 +51,49 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [accountErrors, setAccountErrors] = useState<string[]>([]);
   const [accountVersion, setAccountVersion] = useState(0);
   const fetchIdRef = useRef(0);
+  const gamesFetchedAtRef = useRef<number>(0);
 
   useEffect(() => {
     const savedNames = load(KEYS.usernames, { chesscom: "", lichess: "" });
     const savedGames = load<GameSummary[]>(KEYS.games, []);
+    const meta = load<{ fetchedAt?: number }>(KEYS.gamesMeta, {});
+    gamesFetchedAtRef.current = meta.fetchedAt ?? 0;
+
     setUsernamesState(savedNames);
     setGamesState(savedGames);
+
     const c = load<Record<string, StoredAnalysis>>(KEYS.analyses, {});
     setCache(c);
     const latest = Object.values(c).sort((a, b) => b.analysis.analyzedAt - a.analysis.analyzedAt)[0];
     if (latest) setCurrentState(latest);
+
+    // Render cached puzzles immediately without blocking initial hydration on synchronous chess.js validation
     const storedPuzzles = load<Puzzle[]>(KEYS.puzzles, []);
-    const validatedPuzzles = storedPuzzles
-      .map(validateAndEnrichPuzzle)
-      .filter((p): p is Puzzle => p !== null);
-    setPuzzles(validatedPuzzles);
-    if (validatedPuzzles.length !== storedPuzzles.length) {
-      save(KEYS.puzzles, validatedPuzzles);
-    }
+    setPuzzles(storedPuzzles);
     setHydrated(true);
 
-    // If usernames exist on load but games list is empty, automatically fetch fresh games
+    // Defer puzzle validation/sanitization off the critical initial paint
+    if (storedPuzzles.length > 0) {
+      const needsValidation = storedPuzzles.some(
+        (p) =>
+          !p.verified ||
+          p.bestCpMover === undefined ||
+          !p.themeLabel ||
+          !p.tacticalSummary ||
+          p.altMoves?.some((a) => a.cpMover >= 300),
+      );
+      if (needsValidation) {
+        setTimeout(() => {
+          const validated = storedPuzzles
+            .map(validateAndEnrichPuzzle)
+            .filter((p): p is Puzzle => p !== null);
+          setPuzzles(validated);
+          save(KEYS.puzzles, validated);
+        }, 0);
+      }
+    }
+
+    // Only fetch games on initial load if usernames exist AND we have no cached games yet
     if ((savedNames.chesscom || savedNames.lichess) && savedGames.length === 0) {
       const reqId = ++fetchIdRef.current;
       setLoadingGames(true);
@@ -79,6 +102,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (reqId !== fetchIdRef.current) return;
           setGamesState(list);
           save(KEYS.games, list);
+          gamesFetchedAtRef.current = Date.now();
+          save(KEYS.gamesMeta, { fetchedAt: gamesFetchedAtRef.current });
           if (errors.length) setAccountErrors(errors);
         })
         .finally(() => {
@@ -95,6 +120,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const setGames = useCallback((g: GameSummary[]) => {
     setGamesState(g);
     save(KEYS.games, g);
+    gamesFetchedAtRef.current = Date.now();
+    save(KEYS.gamesMeta, { fetchedAt: gamesFetchedAtRef.current });
   }, []);
 
   const setCurrent = useCallback((a: StoredAnalysis | null) => {
@@ -112,21 +139,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshGames = useCallback(
-    async (targetNames?: Usernames): Promise<GameSummary[]> => {
+    async (targetNames?: Usernames, force = false): Promise<GameSummary[]> => {
       const n = targetNames ?? usernames;
       if (!n.chesscom && !n.lichess) {
         setGamesState([]);
         save(KEYS.games, []);
         return [];
       }
+      // Serve cached localStorage/in-memory games instantly if fresh and not manually forced
+      if (
+        !force &&
+        !targetNames &&
+        games.length > 0 &&
+        Date.now() - gamesFetchedAtRef.current < GAMES_STORAGE_TTL_MS
+      ) {
+        return games;
+      }
       const reqId = ++fetchIdRef.current;
       setLoadingGames(true);
       setAccountErrors([]);
       try {
-        const { games: list, errors } = await fetchAllGames(n);
+        const { games: list, errors } = await fetchAllGames(n, { force });
         if (reqId !== fetchIdRef.current) return list;
         setGamesState(list);
         save(KEYS.games, list);
+        gamesFetchedAtRef.current = Date.now();
+        save(KEYS.gamesMeta, { fetchedAt: gamesFetchedAtRef.current });
         if (errors.length > 0) {
           setAccountErrors(errors);
         } else if (list.length === 0) {
@@ -139,7 +177,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [usernames],
+    [usernames, games],
   );
 
   const switchAccount = useCallback(
@@ -149,9 +187,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         lichess: rawNames.lichess.trim(),
       };
 
+      clearGamesMemoryCache();
+      gamesFetchedAtRef.current = 0;
+
       // 1. Immediately clear all cached and in-memory state for the previous account
       setGamesState([]);
       save(KEYS.games, []);
+      save(KEYS.gamesMeta, { fetchedAt: 0 });
       setCurrentState(null);
       setCache({});
       save(KEYS.analyses, {});
@@ -168,7 +210,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (!clean.chesscom && !clean.lichess) {
         return [];
       }
-      return await refreshGames(clean);
+      return await refreshGames(clean, true);
     },
     [refreshGames],
   );

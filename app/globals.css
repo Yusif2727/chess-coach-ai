@@ -35,7 +35,12 @@ body {
   padding-bottom: max(0.4rem, env(safe-area-inset-bottom));
 }
 
-/* Ensure chessboard pieces sit above corner coordinates (z-10 vs z-0) with slight corner clearance */
+/* Pieces fill ~88% of each square centered cleanly above z-0 edge coordinates */
+[data-square] > div > div {
+  width: 100%;
+  height: 100%;
+}
+
 [data-square] [data-piece] {
   position: relative;
   z-index: 10;
@@ -45,10 +50,8 @@ body {
 }
 
 [data-square] [data-piece] > svg {
-  width: 90% !important;
-  height: 90% !important;
-  transform: scale(0.92);
-  transform-origin: center;
+  width: 88% !important;
+  height: 88% !important;
 }
 
 @keyframes shimmer {

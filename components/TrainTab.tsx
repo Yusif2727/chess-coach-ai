@@ -13,16 +13,15 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { scoreToCp, uciToMove } from "@/lib/analyzer";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { uciToMove } from "@/lib/analyzer";
 import { requestCoach } from "@/lib/coachClient";
-import { getEngine } from "@/lib/engine";
 import { COLOR_LABEL } from "@/lib/format";
 import { playChessSound } from "@/lib/sound";
 import type { Puzzle } from "@/lib/types";
 import Board, { type BoardFeedback } from "./Board";
 import { useStore } from "./store";
-import { Badge, Button, Card, ColorDot, Skeleton, renderFormattedInline } from "./ui";
+import { Badge, Button, Card, ColorDot, Skeleton, Spinner, renderFormattedInline } from "./ui";
 
 type Filter = "all" | "rushed" | "blunder" | "new";
 
@@ -43,7 +42,6 @@ export default function TrainTab({ goAnalyze }: { goAnalyze: () => void }) {
     );
   }, [puzzles, filter]);
 
-  // Keep the currently active puzzle mounted even right after its status becomes "solved" so the user sees the celebration & coach explanation!
   useEffect(() => {
     if (!activeId && list[0]) {
       setActiveId(list[0].id);
@@ -86,7 +84,7 @@ export default function TrainTab({ goAnalyze }: { goAnalyze: () => void }) {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Sticky Compact Header Strip: Pill Filters + Solved Counter */}
+      {/* Sticky Compact Header Strip */}
       <div className="sticky top-0 z-20 shrink-0 px-3 md:px-5 py-2 border-b border-white/[0.06] bg-[#302E2B]/90 backdrop-blur-xs flex items-center justify-between gap-2">
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
           {(
@@ -124,7 +122,7 @@ export default function TrainTab({ goAnalyze }: { goAnalyze: () => void }) {
         </div>
       </div>
 
-      {/* Scrollable In-Place Puzzle Workspace with safe bottom padding */}
+      {/* Scrollable In-Place Puzzle Workspace */}
       <div className="flex-1 min-h-0 overflow-y-auto px-3 md:px-5 py-2.5 pb-6 no-scrollbar">
         {active ? (
           <PuzzleView
@@ -181,6 +179,7 @@ function PuzzleView({
 }) {
   const [fen, setFen] = useState(puzzle.fen);
   const [state, setState] = useState<"playing" | "solved" | "revealed">("playing");
+  const [checking, setChecking] = useState(false);
   const [msg, setMsg] = useState<{ text: string; tone: "error" | "good_alt" } | null>(null);
   const [wrongs, setWrongs] = useState(0);
   const [loadingEx, setLoadingEx] = useState(false);
@@ -188,19 +187,19 @@ function PuzzleView({
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(null);
   const [feedback, setFeedback] = useState<BoardFeedback | null>(null);
   const revertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const moveTokenRef = useRef(0);
+  const bestEvalCacheRef = useRef<{ cpPlayer: number; matePlayer?: number } | null>(null);
 
   useEffect(() => {
     return () => {
+      moveTokenRef.current++;
       if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
     };
   }, []);
 
-  // Validate position and best move in chess.js
   const best = useMemo(() => uciToMove(puzzle.fen, puzzle.bestUci), [puzzle.fen, puzzle.bestUci]);
-
   const reveal = state !== "playing";
 
-  // Lazily enrich with Gemini explanation if not already present or if only local explanation exists
   useEffect(() => {
     if (!reveal || puzzle.explanation || loadingEx) return;
     setLoadingEx(true);
@@ -233,126 +232,238 @@ function PuzzleView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reveal]);
 
-  const acceptSolution = (nextFen: string, from: string, to: string, moveSan?: string) => {
-    if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
-    setFen(nextFen);
-    setLastMove({ from, to });
-    setFeedback({ square: to, type: "correct" });
-    setState("solved");
-    setMsg(
-      moveSan && moveSan !== puzzle.bestSan
-        ? { text: `${moveSan}! də həlledici qələbə/mat gedişidir (əsas xətt: ${puzzle.bestSan}).`, tone: "good_alt" }
-        : null,
-    );
-    playChessSound("correct");
-    onUpdate({ status: puzzle.status === "failed" ? "failed" : "solved", attempts: puzzle.attempts + 1 });
-  };
+  const acceptSolution = useCallback(
+    (nextFen: string, from: string, to: string, moveSan?: string) => {
+      if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
+      setChecking(false);
+      setFen(nextFen);
+      setLastMove({ from, to });
+      setFeedback({ square: to, type: "correct" });
+      setState("solved");
+      setMsg(
+        moveSan && moveSan !== puzzle.bestSan
+          ? { text: `${moveSan}! də həlledici mat gedişidir (əsas xətt: ${puzzle.bestSan}).`, tone: "good_alt" }
+          : null,
+      );
+      playChessSound("correct");
+      onUpdate({ status: puzzle.status === "failed" ? "failed" : "solved", attempts: puzzle.attempts + 1 });
+    },
+    [onUpdate, puzzle.attempts, puzzle.bestSan, puzzle.status],
+  );
 
-  const praiseAlternativeMove = (nextFen: string, from: string, to: string, moveSan: string) => {
-    if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
-    setFen(nextFen);
-    setLastMove({ from, to });
-    setFeedback({ square: to, type: "good_alt" });
-    setMsg({
-      text: `Yaxşı gedişdir (${moveSan} də üstünlüyü saxlayır), amma daha kəskin həlledici xətt var — onu tap!`,
-      tone: "good_alt",
-    });
-    playChessSound("move");
-    revertTimerRef.current = setTimeout(() => {
-      setFen(puzzle.fen);
-      setLastMove(null);
-      setFeedback(null);
-    }, 650);
-  };
+  const praiseAlternativeMove = useCallback(
+    (nextFen: string, from: string, to: string, moveSan: string, cpPlayer: number, isMate?: boolean) => {
+      if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
+      setChecking(false);
+      setFen(nextFen);
+      setLastMove({ from, to });
+      setFeedback({ square: to, type: "good_alt" });
+      setMsg({
+        text: isMate
+          ? `Yaxşı gedişdir (${moveSan} da mat aparır), amma daha sürətli mat xətti var — onu tap!`
+          : `Yaxşı gedişdir (${moveSan} də +${(cpPlayer / 100).toFixed(1)} üstünlük verir), amma daha kəskin xətt var — onu tap!`,
+        tone: "good_alt",
+      });
+      playChessSound("move");
+      revertTimerRef.current = setTimeout(() => {
+        setFen(puzzle.fen);
+        setLastMove(null);
+        setFeedback(null);
+      }, 750);
+    },
+    [puzzle.fen],
+  );
 
-  const onMove = (from: string, to: string, promotion?: string) => {
-    if (state !== "playing") return false;
-    const c = new Chess(puzzle.fen);
-    if (c.turn() !== puzzle.color) return false;
-    let m;
-    try {
-      m = c.move({ from, to, promotion });
-    } catch {
-      return false;
-    }
+  const markWrongAttempt = useCallback(
+    (nextFen: string, from: string, to: string, moveSan: string) => {
+      if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
+      setChecking(false);
+      playChessSound("wrong");
+      setFen(nextFen);
+      setLastMove({ from, to });
+      setFeedback({ square: to, type: "wrong" });
 
-    // 1. Exact best move OR immediate checkmate (mate in 1 is always optimal!)
-    if ((best && m.san === best.san) || m.san === puzzle.bestSan || c.isCheckmate()) {
-      acceptSolution(c.fen(), from, to, m.san);
-      return true;
-    }
+      const nextWrongs = wrongs + 1;
+      setWrongs(nextWrongs);
+      onUpdate({ attempts: puzzle.attempts + 1 });
 
-    // 2. Check MultiPV alternative moves for equivalent mate or strong winning alternative (>= +2.8 pawns)
-    const alt = puzzle.altMoves?.find((a) => a.san === m.san || a.uci === `${from}${to}${promotion ?? ""}`);
-    if (alt && m.san !== puzzle.playedSan) {
-      if (alt.mateMover != null && alt.mateMover > 0 && alt.mateMover <= 3) {
-        acceptSolution(c.fen(), from, to, m.san);
-        return true;
+      if (moveSan === puzzle.playedSan) {
+        setMsg({
+          text: `${moveSan} — bu, oyunda etdiyin səhvdir! Başqa taktiki həll axtar.`,
+          tone: "error",
+        });
+      } else {
+        setMsg({
+          text: `${moveSan} ən güclü gediş deyil. ${nextWrongs >= 3 ? "" : "Yenidən cəhd et."}`,
+          tone: "error",
+        });
       }
-      const sign = puzzle.color === "w" ? 1 : -1;
-      const bestMoverCp = sign * puzzle.evalBefore;
-      if (alt.cpMover >= 280 || (alt.cpMover >= 120 && bestMoverCp - alt.cpMover <= 85)) {
-        praiseAlternativeMove(c.fen(), from, to, m.san);
-        return true;
-      }
-    }
 
-    // 3. If this puzzle had no precomputed altMoves (legacy puzzle) and the move isn't the game blunder,
-    // verify asynchronously with Stockfish depth 10 if it's >= +300cp winning so we never unfairly penalize a winning line
-    if (!puzzle.altMoves && m.san !== puzzle.playedSan) {
+      revertTimerRef.current = setTimeout(() => {
+        setFen(puzzle.fen);
+        setLastMove(null);
+        setFeedback(null);
+        if (nextWrongs >= 3) {
+          setState("revealed");
+          onUpdate({ status: "failed", attempts: puzzle.attempts + 1 });
+        }
+      }, 400);
+    },
+    [onUpdate, puzzle.attempts, puzzle.fen, puzzle.playedSan, wrongs],
+  );
+
+  /** Strict post-move evaluation comparator (never reuses pre-move eval). */
+  const judgePostMoveScore = useCallback(
+    (
+      nextFen: string,
+      from: string,
+      to: string,
+      moveSan: string,
+      userEval: { cpPlayer: number; matePlayer?: number },
+      bestEval: { cpPlayer: number; matePlayer?: number },
+    ) => {
+      const userHasMate = userEval.matePlayer != null && userEval.matePlayer >= 0;
+      const bestHasMate = bestEval.matePlayer != null && bestEval.matePlayer >= 0;
+
+      // 1. User found an alternative forced mate
+      if (userHasMate) {
+        if (!bestHasMate || userEval.matePlayer! <= bestEval.matePlayer!) {
+          acceptSolution(nextFen, from, to, moveSan);
+        } else {
+          praiseAlternativeMove(nextFen, from, to, moveSan, userEval.cpPlayer, true);
+        }
+        return;
+      }
+
+      // 2. Best move is a forced mate, but user missed the mate -> always wrong (> 150cp drop)
+      if (bestHasMate) {
+        markWrongAttempt(nextFen, from, to, moveSan);
+        return;
+      }
+
+      // 3. Centipawn drop from the exact best move (strictly from player's POV)
+      const dropCp = bestEval.cpPlayer - userEval.cpPlayer;
+
+      // If move drops > 150cp from the best move, mark WRONG immediately!
+      if (dropCp > 150) {
+        markWrongAttempt(nextFen, from, to, moveSan);
+        return;
+      }
+
+      // Only show "Yaxşı gedişdir..." if genuinely within 120cp of the best move AND >= +2.0 (+200cp) for the player
+      if (dropCp <= 120 && userEval.cpPlayer >= 200) {
+        praiseAlternativeMove(nextFen, from, to, moveSan, userEval.cpPlayer, false);
+        return;
+      }
+
+      markWrongAttempt(nextFen, from, to, moveSan);
+    },
+    [acceptSolution, markWrongAttempt, praiseAlternativeMove],
+  );
+
+  const onMove = useCallback(
+    (from: string, to: string, promotion?: string) => {
+      if (state !== "playing" || checking) return false;
+      const c = new Chess(puzzle.fen);
+      if (c.turn() !== puzzle.color) return false;
+      let m;
+      try {
+        m = c.move({ from, to, promotion });
+      } catch {
+        return false;
+      }
+
       const candidateFen = c.fen();
-      getEngine()
-        .evaluate(candidateFen, 10)
-        .then((ev) => {
-          const sign = puzzle.color === "w" ? 1 : -1;
-          const moverCpAfter = sign * scoreToCp(ev.score);
-          if (moverCpAfter >= 300) {
-            setMsg({
-              text: `Yaxşı gedişdir (${m.san} də +${(moverCpAfter / 100).toFixed(1)} üstünlük verir), amma daha kəskin xətt var!`,
-              tone: "good_alt",
-            });
-          }
-        })
-        .catch(() => {});
-    }
 
-    // 4. Otherwise mark as wrong attempt
-    playChessSound("wrong");
-    setFen(c.fen());
-    setLastMove({ from, to });
-    setFeedback({ square: to, type: "wrong" });
-
-    const w = wrongs + 1;
-    setWrongs(w);
-    onUpdate({ attempts: puzzle.attempts + 1 });
-    if (m.san === puzzle.playedSan) {
-      setMsg({
-        text: `${m.san} — bu, oyunda etdiyin səhvdir! Başqa taktiki həll axtar.`,
-        tone: "error",
-      });
-    } else {
-      setMsg({
-        text: `${m.san} ən güclü gediş deyil. ${w >= 3 ? "" : "Yenidən cəhd et."}`,
-        tone: "error",
-      });
-    }
-
-    if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
-    revertTimerRef.current = setTimeout(() => {
-      setFen(puzzle.fen);
-      setLastMove(null);
-      setFeedback(null);
-      if (w >= 3) {
-        setState("revealed");
-        onUpdate({ status: "failed", attempts: puzzle.attempts + 1 });
+      // 1. Exact best move OR immediate checkmate-in-1 -> Solved instantly
+      if ((best && m.san === best.san) || m.san === puzzle.bestSan || c.isCheckmate()) {
+        acceptSolution(candidateFen, from, to, m.san);
+        return true;
       }
-    }, 360);
 
-    return true;
-  };
+      // 2. Exact game blunder -> Wrong instantly
+      if (m.san === puzzle.playedSan) {
+        markWrongAttempt(candidateFen, from, to, m.san);
+        return true;
+      }
+
+      // 3. Fast path if we already have exact depth >= 12 MultiPV scores for BOTH bestMove and this alternative move
+      const alt = puzzle.altMoves?.find((a) => a.san === m.san || a.uci === `${from}${to}${promotion ?? ""}`);
+      if (alt && puzzle.bestCpMover !== undefined) {
+        judgePostMoveScore(
+          candidateFen,
+          from,
+          to,
+          m.san,
+          { cpPlayer: alt.cpMover, matePlayer: alt.mateMover },
+          { cpPlayer: puzzle.bestCpMover, matePlayer: puzzle.bestMateMover },
+        );
+        return true;
+      }
+
+      // 4. Always evaluate the board AFTER applying the user's move at depth >= 12 from the player's perspective
+      const token = ++moveTokenRef.current;
+      setChecking(true);
+      setFen(candidateFen);
+      setLastMove({ from, to });
+      setMsg(null);
+
+      (async () => {
+        try {
+          const { evaluateAfterPlayerMove } = await import("@/lib/engine");
+          const userEval = await evaluateAfterPlayerMove(candidateFen, puzzle.color, 12);
+          if (token !== moveTokenRef.current) return;
+
+          // Determine exact post-move score of the puzzle's best move (never rely on stale pre-move eval!)
+          let bestEval: { cpPlayer: number; matePlayer?: number };
+          if (puzzle.bestCpMover !== undefined) {
+            bestEval = { cpPlayer: puzzle.bestCpMover, matePlayer: puzzle.bestMateMover };
+          } else if (bestEvalCacheRef.current) {
+            bestEval = bestEvalCacheRef.current;
+          } else {
+            const cBest = new Chess(puzzle.fen);
+            if (best) {
+              cBest.move({ from: best.from, to: best.to, promotion: best.promotion });
+              bestEval = await evaluateAfterPlayerMove(cBest.fen(), puzzle.color, 12);
+              bestEvalCacheRef.current = bestEval;
+            } else {
+              const sign = puzzle.color === "w" ? 1 : -1;
+              bestEval = { cpPlayer: sign * puzzle.evalBefore };
+            }
+          }
+
+          if (token !== moveTokenRef.current) return;
+          judgePostMoveScore(candidateFen, from, to, m.san, userEval, bestEval);
+        } catch {
+          if (token !== moveTokenRef.current) return;
+          markWrongAttempt(candidateFen, from, to, m.san);
+        }
+      })();
+
+      return true;
+    },
+    [
+      acceptSolution,
+      best,
+      checking,
+      judgePostMoveScore,
+      markWrongAttempt,
+      puzzle.altMoves,
+      puzzle.bestCpMover,
+      puzzle.bestMateMover,
+      puzzle.bestSan,
+      puzzle.color,
+      puzzle.evalBefore,
+      puzzle.fen,
+      puzzle.playedSan,
+      state,
+    ],
+  );
 
   const giveUp = () => {
+    moveTokenRef.current++;
     if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
+    setChecking(false);
     setFen(puzzle.fen);
     setFeedback(null);
     setState("revealed");
@@ -360,7 +471,9 @@ function PuzzleView({
   };
 
   const retry = () => {
+    moveTokenRef.current++;
     if (revertTimerRef.current) clearTimeout(revertTimerRef.current);
+    setChecking(false);
     setFen(puzzle.fen);
     setLastMove(null);
     setFeedback(null);
@@ -369,14 +482,16 @@ function PuzzleView({
     setMsg(null);
   };
 
-  const arrows =
-    state === "revealed" && best ? [{ from: best.from, to: best.to, color: "rgba(129, 182, 76, 0.88)" }] : [];
+  const arrows = useMemo(
+    () =>
+      state === "revealed" && best ? [{ from: best.from, to: best.to, color: "rgba(129, 182, 76, 0.88)" }] : [],
+    [state, best],
+  );
 
   return (
     <div className="space-y-2.5 md:grid md:grid-cols-[minmax(320px,420px)_1fr] md:gap-5 md:space-y-0 md:items-start">
       {/* LEFT COLUMN (Desktop) / TOP (Mobile): Prompt Header + Interactive Board */}
       <div className="space-y-2.5">
-        {/* Clean Puzzle Prompt Banner */}
         <div className="rounded-2xl bg-[#302E2B] border border-white/[0.06] px-3 py-2 flex items-center justify-between gap-2">
           <div className="min-w-0 flex items-center gap-2">
             <ColorDot color={puzzle.color} />
@@ -405,12 +520,11 @@ function PuzzleView({
           </div>
         </div>
 
-        {/* Viewport-Constrained Interactive Board on Mobile, Full Column on Desktop */}
-        <div className="w-full max-w-[min(100%,42dvh)] md:max-w-[420px] mx-auto">
+        <div className="w-full max-w-[min(100%,44dvh)] md:max-w-[420px] mx-auto">
           <Board
             fen={fen}
             orientation={puzzle.color === "w" ? "white" : "black"}
-            onMove={state === "playing" && !feedback ? onMove : undefined}
+            onMove={state === "playing" && !feedback && !checking ? onMove : undefined}
             arrows={arrows}
             lastMove={lastMove}
             feedback={feedback}
@@ -421,7 +535,13 @@ function PuzzleView({
 
       {/* RIGHT COLUMN (Desktop) / BOTTOM (Mobile): Status Messages, Actions & Tactical Explanation */}
       <div className="space-y-2.5">
-        {msg && (
+        {checking && (
+          <div className="rounded-2xl bg-[#302E2B] border border-white/[0.08] px-3 py-2 text-xs font-bold text-[#D1CCC4] flex items-center justify-center gap-2">
+            <Spinner className="text-[#81B64C]" />
+            <span>Gediş Stockfish ilə yoxlanılır…</span>
+          </div>
+        )}
+        {msg && !checking && (
           <div
             className={`rounded-2xl px-3 py-2 text-xs font-bold flex items-center justify-center gap-2 ${
               msg.tone === "good_alt"
@@ -454,11 +574,11 @@ function PuzzleView({
 
         {state === "playing" ? (
           <div className="grid grid-cols-2 gap-2">
-            <Button variant="secondary" onClick={giveUp}>
+            <Button variant="secondary" onClick={giveUp} disabled={checking}>
               <Eye className="w-4 h-4 text-[#58B4EE]" />
               <span>Cavabı göstər</span>
             </Button>
-            <Button variant="ghost" onClick={onNext}>
+            <Button variant="ghost" onClick={onNext} disabled={checking}>
               <span>Keç</span>
               <ArrowRight className="w-4 h-4" />
             </Button>

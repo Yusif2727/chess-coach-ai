@@ -1,5 +1,6 @@
 "use client";
-import type { PositionEval, PvLine, Score } from "./types";
+import { Chess } from "chess.js";
+import type { Color, PositionEval, PvLine, Score } from "./types";
 
 /* ------------------------------------------------------------------ */
 /* Lichess Cloud Eval (first choice)                                   */
@@ -12,7 +13,7 @@ export async function cloudEval(fen: string): Promise<PositionEval | null> {
   try {
     const r = await fetch(`https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}`);
     if (r.status === 429) {
-      cloudCooldownUntil = Date.now() + 60_000; // respect rate limit for a minute
+      cloudCooldownUntil = Date.now() + 60_000;
       return null;
     }
     if (!r.ok) return null;
@@ -56,7 +57,7 @@ export async function cloudEvalMultiPv(fen: string, multiPv = 3): Promise<PvLine
 }
 
 /* ------------------------------------------------------------------ */
-/* Client-side Stockfish WASM (fallback & MultiPV verifier)            */
+/* Client-side Stockfish WASM (lazy Web Worker, loaded only on demand) */
 /* ------------------------------------------------------------------ */
 
 type SingleJob = {
@@ -86,8 +87,10 @@ class StockfishEngine {
   private current: {
     job: Job;
     score: Score;
+    scoreDepth: number;
+    scoreExact: boolean;
     depth: number;
-    lines: Map<number, PvLine>;
+    lines: Map<number, PvLine & { exact: boolean }>;
     timer: ReturnType<typeof setTimeout>;
   } | null = null;
   private onLine: ((line: string) => void) | null = null;
@@ -135,9 +138,11 @@ class StockfishEngine {
     const cur = this.current;
     if (!cur) return;
     if (line.startsWith("info") && line.includes(" score ")) {
+      const isBound = line.includes(" upperbound") || line.includes(" lowerbound");
       const mpvMatch = /\bmultipv (\d+)/.exec(line);
       const mpv = mpvMatch ? Number(mpvMatch[1]) : 1;
       const d = /\bdepth (\d+)/.exec(line);
+      const lineDepth = d ? Number(d[1]) : cur.depth;
       const cp = /score cp (-?\d+)/.exec(line);
       const mate = /score mate (-?\d+)/.exec(line);
       const pvMatch = /\bpv ([a-h][1-8][a-h][1-8][qrbn]?(?:\s+[a-h][1-8][a-h][1-8][qrbn]?)*)/.exec(line);
@@ -147,22 +152,36 @@ class StockfishEngine {
           ? { mate: Number(mate[1]) }
           : null;
 
-      if (mpv === 1) {
-        if (d) cur.depth = Number(d[1]);
-        if (rawScore) cur.score = rawScore;
+      if (mpv === 1 && rawScore) {
+        const shouldUpdate =
+          !isBound || !cur.scoreExact || lineDepth > cur.scoreDepth;
+        if (shouldUpdate) {
+          cur.depth = Math.max(cur.depth, lineDepth);
+          cur.score = rawScore;
+          cur.scoreDepth = lineDepth;
+          cur.scoreExact = !isBound;
+        }
       }
 
       if (rawScore && pvMatch) {
-        const whiteToMove = cur.job.fen.split(" ")[1] === "w";
-        const moves = pvMatch[1].trim().split(/\s+/).filter(Boolean);
-        if (moves[0]) {
-          cur.lines.set(mpv, {
-            multipv: mpv,
-            score: this.toWhiteScore(rawScore, whiteToMove),
-            uci: moves[0],
-            pv: moves,
-            depth: d ? Number(d[1]) : cur.depth,
-          });
+        const prevLine = cur.lines.get(mpv);
+        const shouldUpdatePv =
+          !prevLine ||
+          lineDepth > prevLine.depth ||
+          (lineDepth === prevLine.depth && (!isBound || !prevLine.exact));
+        if (shouldUpdatePv) {
+          const whiteToMove = cur.job.fen.split(" ")[1] === "w";
+          const moves = pvMatch[1].trim().split(/\s+/).filter(Boolean);
+          if (moves[0]) {
+            cur.lines.set(mpv, {
+              multipv: mpv,
+              score: this.toWhiteScore(rawScore, whiteToMove),
+              uci: moves[0],
+              pv: moves,
+              depth: lineDepth,
+              exact: !isBound,
+            });
+          }
         }
       }
     } else if (line.startsWith("bestmove")) {
@@ -173,7 +192,9 @@ class StockfishEngine {
 
       if (cur.job.kind === "multi") {
         this.worker?.postMessage("setoption name MultiPV value 1");
-        const list = [...cur.lines.values()].sort((a, b) => a.multipv - b.multipv);
+        const list: PvLine[] = [...cur.lines.values()]
+          .sort((a, b) => a.multipv - b.multipv)
+          .map(({ exact: _exact, ...rest }) => rest);
         if (list.length === 0 && best && best !== "(none)") {
           list.push({
             multipv: 1,
@@ -204,7 +225,15 @@ class StockfishEngine {
     if (!job) return;
     this.busy = true;
     const timer = setTimeout(() => this.worker?.postMessage("stop"), 25_000);
-    this.current = { job, score: { cp: 0 }, depth: 0, lines: new Map(), timer };
+    this.current = {
+      job,
+      score: { cp: 0 },
+      scoreDepth: 0,
+      scoreExact: false,
+      depth: 0,
+      lines: new Map(),
+      timer,
+    };
     if (job.kind === "multi") {
       this.worker.postMessage(`setoption name MultiPV value ${job.multiPv}`);
     }
@@ -246,4 +275,42 @@ export function defaultDepth(): number {
   if (mobile && cores <= 4) return 12;
   if (mobile) return 13;
   return 14;
+}
+
+/**
+ * Evaluates a position AFTER the player's move (opponent to move) at depth >= 12,
+ * returning the score strictly from `playerColor`'s perspective.
+ */
+export async function evaluateAfterPlayerMove(
+  fenAfterMove: string,
+  playerColor: Color,
+  depth = 12,
+): Promise<{ cpPlayer: number; matePlayer?: number }> {
+  const c = new Chess(fenAfterMove);
+  if (c.isCheckmate()) {
+    // The side currently to move is checkmated.
+    const playerDeliveredMate = c.turn() !== playerColor;
+    return playerDeliveredMate
+      ? { cpPlayer: 10000, matePlayer: 0 }
+      : { cpPlayer: -10000, matePlayer: -1 };
+  }
+  if (c.isDraw() || c.isStalemate()) {
+    return { cpPlayer: 0 };
+  }
+
+  const targetDepth = Math.max(12, depth);
+  let ev = await cloudEval(fenAfterMove);
+  if (!ev || ev.depth < targetDepth) {
+    ev = await getEngine().evaluate(fenAfterMove, targetDepth);
+  }
+
+  // `ev.score` is normalized to White POV (already negated when Black is to move in `fenAfterMove`).
+  // Multiply by +1 for White or -1 for Black to convert strictly to `playerColor`'s POV.
+  const sign = playerColor === "w" ? 1 : -1;
+  if (ev.score.mate != null) {
+    const matePlayer = sign * ev.score.mate;
+    const cpPlayer = matePlayer > 0 ? 10000 - matePlayer * 10 : -10000 - matePlayer * 10;
+    return { cpPlayer, matePlayer };
+  }
+  return { cpPlayer: sign * (ev.score.cp ?? 0) };
 }

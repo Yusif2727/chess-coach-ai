@@ -2,7 +2,7 @@
 import { Chess } from "chess.js";
 import { AnimatePresence, motion } from "framer-motion";
 import { BookOpen, ChevronDown, Cpu, ExternalLink, Lightbulb, RefreshCw, UserPlus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { openingStats, quickDeviation, uciToMove, type OpeningRow } from "@/lib/analyzer";
 import { COLOR_LABEL, moveLabel } from "@/lib/format";
 import type { Deviation } from "@/lib/types";
@@ -34,7 +34,7 @@ export default function OpeningsTab({
               className="w-full"
               disabled={loadingGames}
               onClick={() => {
-                refreshGames();
+                refreshGames(undefined, true);
               }}
             >
               {loadingGames ? <Spinner /> : <RefreshCw className="w-4 h-4" />}
@@ -137,7 +137,7 @@ export default function OpeningsTab({
   );
 }
 
-function OpeningItem({ row }: { row: OpeningRow }) {
+const OpeningItem = memo(function OpeningItem({ row }: { row: OpeningRow }) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [dev, setDev] = useState<Deviation | null | undefined>(undefined);
@@ -296,4 +296,4 @@ function OpeningItem({ row }: { row: OpeningRow }) {
       </AnimatePresence>
     </li>
   );
-}
+});

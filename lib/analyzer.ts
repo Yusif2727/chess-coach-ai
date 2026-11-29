@@ -19,7 +19,6 @@ import type {
   TacticalTheme,
 } from "./types";
 import { parsePgnTiming } from "./clock";
-import { cloudEval, cloudEvalMultiPv, defaultDepth, getEngine } from "./engine";
 import { explorerMasters, scoreForMover, totalGames } from "./explorer";
 
 export const RUSH_SECONDS = 3;
@@ -466,6 +465,17 @@ export function detectTacticalTheme(
 /** Validates any stored/legacy puzzle with chess.js and backfills tactical theme & 1-2 sentence explanation. */
 export function validateAndEnrichPuzzle(p: Puzzle): Puzzle | null {
   try {
+    // Reject trivially already-won puzzles where 2nd/3rd move is >= +3.0 without a forced mate
+    const isBestForcedMate = p.bestMateMover != null && p.bestMateMover > 0;
+    if (!isBestForcedMate && p.altMoves?.some((a) => a.cpMover >= 300)) {
+      return null;
+    }
+
+    // Fast path for puzzles already verified by MultiPV >= 2 (avoids blocking hydration with redundant Chess parsing)
+    if (p.verified && p.bestCpMover !== undefined && p.themeLabel && p.tacticalSummary && p.explanation) {
+      return p;
+    }
+
     const c = new Chess(p.fen);
     if (c.isGameOver()) return null;
     if (c.turn() !== p.color) return null;
@@ -476,14 +486,11 @@ export function validateAndEnrichPuzzle(p: Puzzle): Puzzle | null {
     if (!bestMove) return null;
     if (bestMove.san === p.playedSan) return null;
 
-    // Reject positions where the player was already dead lost before the move (< -450cp from mover POV)
+    // Reject positions where the player was already dead lost (< -380cp) or trivially won (>= +350cp without mate)
     const sign = p.color === "w" ? 1 : -1;
     const moverEvalBefore = sign * p.evalBefore;
-    if (moverEvalBefore < -450) return null;
-
-    if (p.themeLabel && p.tacticalSummary && p.explanation) {
-      return p;
-    }
+    if (moverEvalBefore < -380) return null;
+    if (!p.verified && moverEvalBefore >= 350) return null;
 
     const pvSan = p.pvSan?.length ? p.pvSan : [bestMove.san];
     const det = detectTacticalTheme(p.fen, bestMove, p.playedSan, pvSan, p.loss);
@@ -606,10 +613,10 @@ async function verifyAndBuildPuzzles(
 
   if (candidates.length === 0) return [];
 
+  const { cloudEvalMultiPv, defaultDepth, getEngine } = await import("./engine");
   const engine = getEngine();
-  const verifyDepth = Math.max(11, Math.min(13, defaultDepth()));
+  const verifyDepth = Math.max(12, defaultDepth());
   const strictVerified: { puzzle: Puzzle; priority: number }[] = [];
-  const relaxedVerified: { puzzle: Puzzle; priority: number }[] = [];
 
   for (let i = 0; i < candidates.length; i++) {
     const m = candidates[i];
@@ -629,9 +636,9 @@ async function verifyAndBuildPuzzles(
     const legalMoves = pos.moves({ verbose: true });
     if (legalMoves.length < 2) continue;
 
-    // 2. MultiPV >= 2 verification (Cloud MultiPV first, Stockfish WASM MultiPV=3 fallback)
+    // 2. MultiPV >= 2 verification at depth >= 12 (Cloud MultiPV first, Stockfish WASM MultiPV=3 fallback)
     let pvs: PvLine[] | null = await cloudEvalMultiPv(m.fenBefore, 3);
-    if (!pvs || pvs.length < 2) {
+    if (!pvs || pvs.length < 2 || pvs[0].depth < 12) {
       try {
         pvs = await engine.evaluateMultiPv(m.fenBefore, verifyDepth, 3);
       } catch {
@@ -639,50 +646,53 @@ async function verifyAndBuildPuzzles(
       }
     }
 
-    const pv1 = pvs?.[0];
-    const pv2 = pvs?.[1];
+    if (!pvs || pvs.length < 2) continue;
+    const pv1 = pvs[0];
+    const pv2 = pvs[1];
+    const pv3 = pvs[2];
 
-    const bestUci = pv1?.uci || m.bestUci!;
+    const bestUci = pv1.uci || m.bestUci!;
     const bestMove = uciToMove(m.fenBefore, bestUci);
     if (!bestMove) continue;
     if (bestMove.san === m.san) continue; // Best move cannot equal the mistake played
 
-    const cp1 = pv1 ? clamp(sign * scoreToCp(pv1.score)) : sign * m.evalBefore;
-    const cp2 = pv2 ? clamp(sign * scoreToCp(pv2.score)) : cp1 - 220;
-    const mate1 = pv1?.score.mate != null ? sign * pv1.score.mate : undefined;
-    const mate2 = pv2?.score.mate != null ? sign * pv2.score.mate : undefined;
-    const spreadCp = Math.max(0, Math.round(cp1 - cp2));
+    const rawCp1 = sign * scoreToCp(pv1.score);
+    const rawCp2 = sign * scoreToCp(pv2.score);
+    const rawCp3 = pv3 ? sign * scoreToCp(pv3.score) : rawCp2 - 100;
+    const mate1 = pv1.score.mate != null ? sign * pv1.score.mate : undefined;
+    const mate2 = pv2.score.mate != null ? sign * pv2.score.mate : undefined;
+    const isBestForcedMate = mate1 != null && mate1 > 0;
+    const spreadCp = Math.max(0, Math.round(rawCp1 - rawCp2));
 
-    // Reject positions where even the #1 best move leaves the player dead lost (< -320cp)
-    if (cp1 < -320 && !(mate1 != null && mate1 > 0)) continue;
+    // Reject positions where even the #1 best move leaves the player dead lost (< -300cp)
+    if (!isBestForcedMate && rawCp1 < -300) continue;
 
-    // Reject positions where everything wins trivially (2nd-best move is still >= +420cp) unless it's a forced mate in <= 3
-    if (cp2 >= 420 && !(mate1 != null && mate1 > 0 && mate1 <= 3)) continue;
+    // Reject trivially already-won positions where even the 2nd or 3rd best move is already >= +3.0 (unless best is forced mate)
+    if (!isBestForcedMate && (rawCp2 >= 300 || (pv3 && rawCp3 >= 300))) continue;
 
-    // Check if #1 move is an unambiguous tactic (forced mate or >= 140cp better than 2nd-best move)
+    // Require clear unambiguous winning/saving tactic: forced mate OR >= 150cp (+1.5) gap over 2nd best move
     const isUnambiguousMate =
-      mate1 != null && mate1 > 0 && (mate2 == null || mate2 <= 0 || mate2 > mate1);
-    const isUnambiguousSpread = isUnambiguousMate || spreadCp >= 140;
+      isBestForcedMate && (mate2 == null || mate2 <= 0 || mate2 > mate1);
+    const isUnambiguousSpread = isUnambiguousMate || spreadCp >= 150;
+    if (!isUnambiguousSpread) continue;
 
     // Build validated PV sequence in SAN
-    const pvSan = buildPvSanSequence(m.fenBefore, pv1?.pv ?? [bestUci], 4);
+    const pvSan = buildPvSanSequence(m.fenBefore, pv1.pv ?? [bestUci], 4);
     if (pvSan.length === 0) pvSan.push(bestMove.san);
 
-    // Collect alternative moves from MultiPV (so TrainTab can praise strong alternative moves gracefully!)
+    // Collect alternative moves from MultiPV with exact mover-POV scores
     const altMoves: PuzzleAltMove[] = [];
-    if (pvs && pvs.length > 1) {
-      for (const altPv of pvs.slice(1)) {
-        const mv = uciToMove(m.fenBefore, altPv.uci);
-        if (!mv || mv.san === bestMove.san || mv.san === m.san) continue;
-        const altCpMover = clamp(sign * scoreToCp(altPv.score));
-        const altMateMover = altPv.score.mate != null ? sign * altPv.score.mate : undefined;
-        altMoves.push({
-          uci: moveUci(mv),
-          san: mv.san,
-          cpMover: altCpMover,
-          mateMover: altMateMover,
-        });
-      }
+    for (const altPv of pvs.slice(1)) {
+      const mv = uciToMove(m.fenBefore, altPv.uci);
+      if (!mv || mv.san === bestMove.san || mv.san === m.san) continue;
+      const altCpMover = sign * scoreToCp(altPv.score);
+      const altMateMover = altPv.score.mate != null ? sign * altPv.score.mate : undefined;
+      altMoves.push({
+        uci: moveUci(mv),
+        san: mv.san,
+        cpMover: altCpMover,
+        mateMover: altMateMover,
+      });
     }
 
     const det = detectTacticalTheme(m.fenBefore, bestMove, m.san, pvSan, m.loss, mate1);
@@ -706,13 +716,15 @@ async function verifyAndBuildPuzzles(
       url: game.url,
       evalBefore: m.evalBefore,
       evalAfter: m.evalAfter,
+      bestCpMover: rawCp1,
+      bestMateMover: mate1,
       spreadCp,
       altMoves,
       pvSan,
       theme: det.theme,
       themeLabel: det.themeLabel,
       tacticalSummary: det.tacticalSummary,
-      verified: isUnambiguousSpread,
+      verified: true,
       explanation: { ...det.explanation, id },
       createdAt: Date.now(),
       status: "new",
@@ -720,19 +732,11 @@ async function verifyAndBuildPuzzles(
     };
 
     const scorePriority = det.priority + Math.min(40, Math.round(m.loss / 20)) + (m.rushed ? 12 : 0);
-    if (isUnambiguousSpread) {
-      strictVerified.push({ puzzle, priority: scorePriority });
-    } else if (spreadCp >= 70 && cp1 >= -150) {
-      relaxedVerified.push({ puzzle, priority: scorePriority });
-    }
+    strictVerified.push({ puzzle, priority: scorePriority });
   }
 
   strictVerified.sort((a, b) => b.priority - a.priority);
-  if (strictVerified.length > 0) {
-    return strictVerified.map((x) => x.puzzle);
-  }
-  relaxedVerified.sort((a, b) => b.priority - a.priority);
-  return relaxedVerified.slice(0, 3).map((x) => x.puzzle);
+  return strictVerified.map((x) => x.puzzle);
 }
 
 /* ------------------------------------------------------------------ */
@@ -759,7 +763,8 @@ export async function analyzeGame(game: GameSummary, onProgress: ProgressFn): Pr
     onProgress(2 + Math.round((i / 30) * 8), "Nəzəriyyə yoxlanılır…"),
   );
 
-  // Evaluate every position (start + after each ply)
+  // Evaluate every position (start + after each ply) — Stockfish engine module loaded lazily on demand
+  const { cloudEval, defaultDepth, getEngine } = await import("./engine");
   const fens = [hist[0].before, ...hist.map((m) => m.after)];
   const evals: PositionEval[] = [];
   const depth = defaultDepth();
@@ -944,7 +949,7 @@ export function buildCoachRequest(a: GameAnalysis, list: MoveAnalysis[] = a.crit
 }
 
 export function puzzlesFromAnalysis(a: GameAnalysis): Puzzle[] {
-  if (a.puzzles && a.puzzles.length > 0) {
+  if (a.puzzles !== undefined) {
     return a.puzzles.map(validateAndEnrichPuzzle).filter((p): p is Puzzle => p !== null);
   }
   const opp = a.game.userColor === "w" ? a.game.black : a.game.white;
@@ -1034,8 +1039,13 @@ export function openingStats(games: GameSummary[]): { colors: ColorStat[]; rows:
   return { colors, rows };
 }
 
-/** Lightweight deviation check (explorer only, no engine) for the openings tab. */
+const deviationMemCache = new Map<string, Deviation | null>();
+
+/** Lightweight deviation check (explorer only, no engine) for the openings tab, cached in memory. */
 export async function quickDeviation(game: GameSummary): Promise<Deviation | null> {
+  if (deviationMemCache.has(game.id)) {
+    return deviationMemCache.get(game.id) ?? null;
+  }
   const c = new Chess();
   try {
     c.loadPgn(game.pgn);
@@ -1047,10 +1057,12 @@ export async function quickDeviation(game: GameSummary): Promise<Deviation | nul
   if (deviation) {
     const fen = deviation.byUser ? deviation.fenBefore : hist[deviation.ply]?.after;
     if (fen) {
+      const { cloudEval } = await import("./engine");
       const ev = await cloudEval(fen);
       const mv = ev ? uciToMove(fen, ev.bestUci) : null;
       if (mv) deviation.engineSuggestion = mv.san;
     }
   }
+  deviationMemCache.set(game.id, deviation);
   return deviation;
 }

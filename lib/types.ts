@@ -219,6 +219,10 @@ export interface Puzzle {
   url: string;
   evalBefore: number;
   evalAfter: number;
+  /** Exact mover-POV centipawns for bestMove from MultiPV (depth >= 12) */
+  bestCpMover?: number;
+  /** Exact mover-POV mate distance for bestMove (> 0 means mover forces mate) */
+  bestMateMover?: number;
   spreadCp?: number;
   altMoves?: PuzzleAltMove[];
   pvSan?: string[];

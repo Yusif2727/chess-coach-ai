@@ -1,4 +1,5 @@
 "use client";
+import { memo, useMemo } from "react";
 import type { MoveAnalysis } from "@/lib/types";
 
 interface Props {
@@ -7,17 +8,36 @@ interface Props {
   onSelect: (ply: number) => void;
 }
 
-/** Compact SVG evaluation graph (White POV), tap to jump to a move. */
-export default function EvalChart({ moves, current, onSelect }: Props) {
-  const W = 320;
-  const H = 64;
+const W = 320;
+const H = 64;
+const CAP = 800;
+
+/** Compact memoized SVG evaluation graph (White POV), tap to jump to a move. */
+const EvalChart = memo(function EvalChart({ moves, current, onSelect }: Props) {
   const n = moves.length;
+
+  const { area, markers } = useMemo(() => {
+    if (!n) return { area: "", markers: [] as { i: number; cx: number; cy: number; fill: string }[] };
+    const y = (cp: number) => H / 2 - (Math.max(-CAP, Math.min(CAP, cp)) / CAP) * (H / 2 - 3);
+    const x = (i: number) => (n === 1 ? W / 2 : (i / (n - 1)) * W);
+    const pts = moves.map((m, i) => `${x(i).toFixed(1)},${y(m.evalAfter).toFixed(1)}`).join(" ");
+    const mks: { i: number; cx: number; cy: number; fill: string }[] = [];
+    for (let i = 0; i < n; i++) {
+      const m = moves[i];
+      if (m.rushed || m.classification === "blunder" || m.classification === "mistake") {
+        mks.push({
+          i,
+          cx: x(i),
+          cy: y(m.evalAfter),
+          fill: m.rushed ? "#F7B731" : m.classification === "blunder" ? "#E05A47" : "#F59E0B",
+        });
+      }
+    }
+    return { area: `0,${H / 2} ${pts} ${W},${H / 2}`, markers: mks };
+  }, [moves, n]);
+
   if (!n) return null;
-  const cap = 800;
-  const y = (cp: number) => H / 2 - (Math.max(-cap, Math.min(cap, cp)) / cap) * (H / 2 - 3);
-  const x = (i: number) => (n === 1 ? W / 2 : (i / (n - 1)) * W);
-  const pts = moves.map((m, i) => `${x(i).toFixed(1)},${y(m.evalAfter).toFixed(1)}`).join(" ");
-  const area = `0,${H / 2} ${pts} ${W},${H / 2}`;
+  const curX = n === 1 ? W / 2 : (current / (n - 1)) * W;
 
   return (
     <svg
@@ -33,18 +53,12 @@ export default function EvalChart({ moves, current, onSelect }: Props) {
       <rect x="0" y="0" width={W} height={H / 2} fill="#1E1C1A" />
       <polygon points={area} fill="#EBECD0" opacity="0.88" />
       <line x1="0" x2={W} y1={H / 2} y2={H / 2} stroke="rgba(255,255,255,0.16)" strokeWidth="0.6" />
-      {moves.map((m, i) =>
-        m.rushed || m.classification === "blunder" || m.classification === "mistake" ? (
-          <circle
-            key={i}
-            cx={x(i)}
-            cy={y(m.evalAfter)}
-            r={2.8}
-            fill={m.rushed ? "#F7B731" : m.classification === "blunder" ? "#E05A47" : "#F59E0B"}
-          />
-        ) : null,
-      )}
-      {current >= 0 && <line x1={x(current)} x2={x(current)} y1="0" y2={H} stroke="#81B64C" strokeWidth="1.6" />}
+      {markers.map((mk) => (
+        <circle key={mk.i} cx={mk.cx} cy={mk.cy} r={2.8} fill={mk.fill} />
+      ))}
+      {current >= 0 && <line x1={curX} x2={curX} y1="0" y2={H} stroke="#81B64C" strokeWidth="1.6" />}
     </svg>
   );
-}
+});
+
+export default EvalChart;

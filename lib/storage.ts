@@ -28,5 +28,6 @@ export const KEYS = {
   analyses: "cc.analyses",
   puzzles: "cc.puzzles",
   games: "cc.games",
+  gamesMeta: "cc.gamesMeta",
   explorer: "cc.explorer",
 } as const;

@@ -12,18 +12,42 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
-import { useEffect, useState, type ComponentType } from "react";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useState, type ComponentType } from "react";
 import { isSoundMuted, playChessSound, setSoundMuted } from "@/lib/sound";
 import AnalyzeTab from "./AnalyzeTab";
-import OpeningsTab from "./OpeningsTab";
 import { StoreProvider, useStore } from "./store";
-import TrainTab from "./TrainTab";
-import { BottomSheet, Button, Spinner } from "./ui";
+import { BottomSheet, Button, Skeleton, Spinner } from "./ui";
+
+function TabSkeleton() {
+  return (
+    <div className="flex-1 min-h-0 p-4 space-y-3">
+      <Skeleton className="h-16 w-full rounded-2xl" />
+      <Skeleton className="h-64 w-full max-w-[360px] mx-auto rounded-2xl" />
+      <Skeleton className="h-12 w-full rounded-2xl" />
+    </div>
+  );
+}
+
+// Lazy-load secondary tabs so initial `/` render stays minimal and fast
+const OpeningsTab = dynamic(() => import("./OpeningsTab"), {
+  ssr: false,
+  loading: () => <TabSkeleton />,
+});
+const TrainTab = dynamic(() => import("./TrainTab"), {
+  ssr: false,
+  loading: () => <TabSkeleton />,
+});
 
 type Tab = "analyze" | "openings" | "train";
 
 function Shell() {
   const [tab, setTab] = useState<Tab>("analyze");
+  const [visitedTabs, setVisitedTabs] = useState<Record<Tab, boolean>>({
+    analyze: true,
+    openings: false,
+    train: false,
+  });
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [muted, setMuted] = useState(false);
   const {
@@ -61,6 +85,19 @@ function Shell() {
     }, 5500);
     return () => clearTimeout(timer);
   }, [accountErrors, clearAccountErrors]);
+
+  const selectTab = useCallback((next: Tab) => {
+    setTab(next);
+    setVisitedTabs((prev) => (prev[next] ? prev : { ...prev, [next]: true }));
+  }, []);
+
+  const goAnalyze = useCallback(() => selectTab("analyze"), [selectTab]);
+
+  const openAccountModal = useCallback(() => {
+    setCc(usernames.chesscom);
+    setLi(usernames.lichess);
+    setAccountModalOpen(true);
+  }, [usernames.chesscom, usernames.lichess]);
 
   const hasNames = !!(usernames.chesscom || usernames.lichess);
   const activeAccountLabel =
@@ -152,15 +189,10 @@ function Shell() {
             )}
           </button>
 
-          {/* Show account pill only once usernames are saved so we never duplicate the onboarding CTA */}
           {hasNames && (
             <button
               type="button"
-              onClick={() => {
-                setCc(usernames.chesscom);
-                setLi(usernames.lichess);
-                setAccountModalOpen(true);
-              }}
+              onClick={openAccountModal}
               className="h-8 rounded-xl px-2.5 text-xs font-bold flex items-center gap-1.5 bg-[#3B3834] border-b-2 border-[#22201E] text-[#F3F1EC] hover:bg-[#45423D] transition-all active:translate-y-[1px]"
             >
               {loadingGames ? (
@@ -175,39 +207,21 @@ function Shell() {
         </div>
       </header>
 
-      {/* Main Content Area */}
+      {/* Main Content Area: Keep visited tabs mounted & toggle visibility via CSS for 0ms instant switching! */}
       <main className="flex-1 min-h-0 overflow-hidden relative flex flex-col">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={tab}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.14, ease: "easeOut" }}
-            className="flex-1 min-h-0 flex flex-col overflow-hidden"
-          >
-            {tab === "analyze" && (
-              <AnalyzeTab
-                onOpenAccountModal={() => {
-                  setCc(usernames.chesscom);
-                  setLi(usernames.lichess);
-                  setAccountModalOpen(true);
-                }}
-              />
-            )}
-            {tab === "openings" && (
-              <OpeningsTab
-                goAnalyze={() => setTab("analyze")}
-                onOpenAccountModal={() => {
-                  setCc(usernames.chesscom);
-                  setLi(usernames.lichess);
-                  setAccountModalOpen(true);
-                }}
-              />
-            )}
-            {tab === "train" && <TrainTab goAnalyze={() => setTab("analyze")} />}
-          </motion.div>
-        </AnimatePresence>
+        <div className={`flex-1 min-h-0 flex-col overflow-hidden ${tab === "analyze" ? "flex" : "hidden"}`}>
+          <AnalyzeTab onOpenAccountModal={openAccountModal} />
+        </div>
+        {visitedTabs.openings && (
+          <div className={`flex-1 min-h-0 flex-col overflow-hidden ${tab === "openings" ? "flex" : "hidden"}`}>
+            <OpeningsTab goAnalyze={goAnalyze} onOpenAccountModal={openAccountModal} />
+          </div>
+        )}
+        {visitedTabs.train && (
+          <div className={`flex-1 min-h-0 flex-col overflow-hidden ${tab === "train" ? "flex" : "hidden"}`}>
+            <TrainTab goAnalyze={goAnalyze} />
+          </div>
+        )}
       </main>
 
       {/* Warm Bottom Navigation */}
@@ -223,7 +237,7 @@ function Shell() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setTab(item.id)}
+                onClick={() => selectTab(item.id)}
                 className={`relative flex flex-col items-center justify-center transition-all active:scale-95 ${
                   active ? "text-[#F3F1EC]" : "text-[#9E9992] hover:text-[#D1CCC4]"
                 }`}
