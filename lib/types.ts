@@ -6,6 +6,21 @@ export interface CoachProfile {
   name: string;
   avatar: string | null; // compressed data URL
 }
+
+export interface PuzzleProgress {
+  xp: number;
+  streak: number;
+  bestStreak: number;
+  solvedPackIds: string[];
+}
+
+export interface OpeningMastery {
+  [openingId: string]: {
+    completions: number;
+    bestStreak: number;
+    masteredAt: number;
+  };
+}
 export type Color = "w" | "b";
 export type Outcome = "win" | "loss" | "draw";
 export type Phase = "opening" | "middlegame" | "endgame";

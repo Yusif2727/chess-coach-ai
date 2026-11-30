@@ -2,33 +2,49 @@
 import { Chess } from "chess.js";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  ArrowLeft,
+  ArrowRight,
   BookOpen,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Cpu,
   Crown,
+  Dumbbell,
   ExternalLink,
+  Flame,
+  GraduationCap,
   Lightbulb,
   RefreshCw,
+  RotateCcw,
+  Shield,
   SkipBack,
   SkipForward,
+  Swords,
+  Trophy,
   UserPlus,
+  XCircle,
+  Zap,
 } from "lucide-react";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openingStats, quickDeviation, uciToMove, type OpeningRow } from "@/lib/analyzer";
 import { colorLabel, moveLabel } from "@/lib/format";
 import { COPY } from "@/lib/i18n";
-import { buildLegendPositions, LEGEND_OPENINGS, type LegendOpening } from "@/lib/legendOpenings";
+import {
+  buildOpeningPositions,
+  OPENINGS_CATALOG,
+  type CatalogOpening,
+  type OpeningCategory,
+} from "@/lib/openingsCatalog";
 import { playChessSound, playMoveSanSound } from "@/lib/sound";
 import type { Deviation, Lang } from "@/lib/types";
-import Board from "./Board";
+import Board, { type BoardFeedback } from "./Board";
 import { useStore } from "./store";
-import { Badge, Button, Card, ColorDot, Skeleton, Spinner, WDLBar } from "./ui";
+import { Badge, Button, Card, ColorDot, ConfettiBurst, Skeleton, Spinner, WDLBar } from "./ui";
 
-type DesktopSelection =
-  | { kind: "personal"; key: string }
-  | { kind: "legend"; id: string };
+type TabCategory = "my_games" | OpeningCategory;
+type StudioMode = "learn" | "drill";
 
 export default function OpeningsTab({
   goAnalyze,
@@ -37,46 +53,48 @@ export default function OpeningsTab({
   goAnalyze: () => void;
   onOpenAccountModal?: () => void;
 }) {
-  const { lang, games, usernames, refreshGames, loadingGames } = useStore();
+  const { lang, games, usernames, refreshGames, loadingGames, openingMastery, hydrated } = useStore();
   const t = COPY[lang];
+
+  const [category, setCategory] = useState<TabCategory>("white_attacks");
+  const [catInitialized, setCatInitialized] = useState(false);
+
+  // My Games state
   const [colorFilter, setColorFilter] = useState<"all" | "w" | "b">("all");
-  const [desktopSel, setDesktopSel] = useState<DesktopSelection | null>(null);
-  const [openLegendMobile, setOpenLegendMobile] = useState<string | null>(LEGEND_OPENINGS[0].id);
+  const [selectedMyKey, setSelectedMyKey] = useState<string | null>(null);
   const [desktopDev, setDesktopDev] = useState<Deviation | null | undefined>(undefined);
   const [desktopDevLoading, setDesktopDevLoading] = useState(false);
+
+  // Catalog Learn/Drill state
+  const [selectedOpeningId, setSelectedOpeningId] = useState<string>(OPENINGS_CATALOG[0].id);
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
+  const [studioMode, setStudioMode] = useState<StudioMode>("learn");
+
+  // Default smartly on first load: My Games if user has games, otherwise White Attacks
+  useEffect(() => {
+    if (!hydrated || catInitialized) return;
+    setCatInitialized(true);
+    setCategory(games.length > 0 ? "my_games" : "white_attacks");
+  }, [hydrated, catInitialized, games.length]);
 
   const stats = useMemo(() => openingStats(games), [games]);
   const hasNames = !!(usernames.chesscom || usernames.lichess);
 
-  const filteredRows = useMemo(
+  const filteredMyRows = useMemo(
     () => stats.rows.filter((r) => (colorFilter === "all" ? true : r.color === colorFilter)),
     [stats.rows, colorFilter],
   );
 
-  // Resolve what desktop left panel shows: selected personal opening OR selected legend line
-  const activeDesktop = useMemo(() => {
-    if (desktopSel?.kind === "legend") {
-      const found = LEGEND_OPENINGS.find((l) => l.id === desktopSel.id);
-      if (found) return { kind: "legend" as const, line: found };
-    }
-    if (desktopSel?.kind === "personal") {
-      const found = filteredRows.find((r) => `${r.color}-${r.family}` === desktopSel.key);
-      if (found) return { kind: "personal" as const, row: found };
-    }
-    if (filteredRows.length > 0) {
-      return { kind: "personal" as const, row: filteredRows[0] };
-    }
-    return { kind: "legend" as const, line: LEGEND_OPENINGS[0] };
-  }, [desktopSel, filteredRows]);
+  const activeMyRow = useMemo(() => {
+    if (!filteredMyRows.length) return null;
+    return filteredMyRows.find((r) => `${r.color}-${r.family}` === selectedMyKey) ?? filteredMyRows[0];
+  }, [filteredMyRows, selectedMyKey]);
 
-  const activePersonalRow = activeDesktop.kind === "personal" ? activeDesktop.row : null;
-
-  // Load deviation preview automatically for the selected personal opening on desktop 2-column layout
   useEffect(() => {
-    if (!activePersonalRow) return;
+    if (category !== "my_games" || !activeMyRow) return;
     let cancelled = false;
     setDesktopDevLoading(true);
-    quickDeviation(activePersonalRow.lastGame)
+    quickDeviation(activeMyRow.lastGame)
       .then((res) => {
         if (!cancelled) setDesktopDev(res);
       })
@@ -86,7 +104,67 @@ export default function OpeningsTab({
     return () => {
       cancelled = true;
     };
-  }, [activePersonalRow]);
+  }, [category, activeMyRow]);
+
+  const catalogInCategory = useMemo(() => {
+    if (category === "my_games") return [];
+    return OPENINGS_CATALOG.filter((o) => o.category === category);
+  }, [category]);
+
+  // Keep desktop selection aligned when switching catalog categories
+  useEffect(() => {
+    if (category === "my_games") return;
+    if (!catalogInCategory.some((o) => o.id === selectedOpeningId) && catalogInCategory[0]) {
+      setSelectedOpeningId(catalogInCategory[0].id);
+    }
+  }, [category, catalogInCategory, selectedOpeningId]);
+
+  const activeCatalogOpening = useMemo(() => {
+    if (category === "my_games") return null;
+    return catalogInCategory.find((o) => o.id === selectedOpeningId) ?? catalogInCategory[0] ?? null;
+  }, [category, catalogInCategory, selectedOpeningId]);
+
+  const selectCategory = (next: TabCategory) => {
+    setCategory(next);
+    setMobileDetailOpen(false);
+    setStudioMode("learn");
+  };
+
+  const openCatalogCard = (opening: CatalogOpening) => {
+    setSelectedOpeningId(opening.id);
+    setMobileDetailOpen(true);
+  };
+
+  const goNextOpening = () => {
+    if (!catalogInCategory.length || !activeCatalogOpening) return;
+    const idx = catalogInCategory.findIndex((o) => o.id === activeCatalogOpening.id);
+    const nxt = catalogInCategory[(idx + 1) % catalogInCategory.length];
+    if (nxt) {
+      setSelectedOpeningId(nxt.id);
+      setStudioMode("learn");
+    }
+  };
+
+  const categoryTabs: {
+    id: TabCategory;
+    label: string;
+    Icon: typeof BookOpen;
+    color: string;
+    count?: number;
+  }[] = [
+    {
+      id: "my_games",
+      label: t.openCatMyGames,
+      Icon: BookOpen,
+      color: "text-[#58B4EE]",
+      count: stats.rows.length > 0 ? stats.rows.length : undefined,
+    },
+    { id: "white_attacks", label: t.openCatWhite, Icon: Swords, color: "text-[#81B64C]", count: 4 },
+    { id: "black_defenses", label: t.openCatBlack, Icon: Shield, color: "text-[#58B4EE]", count: 4 },
+    { id: "legends_traps", label: t.openCatLegends, Icon: Crown, color: "text-[#F7B731]", count: 5 },
+  ];
+
+  const masteredTotal = OPENINGS_CATALOG.filter((o) => openingMastery[o.id]).length;
 
   const weakest = (color: "w" | "b") => {
     const multi = stats.rows.filter((r) => r.color === color && r.games >= 2).sort((a, b) => a.score - b.score)[0];
@@ -161,334 +239,747 @@ export default function OpeningsTab({
     </div>
   );
 
-  const connectPromptCard = !games.length && (
-    <Card
-      title={t.openingAdvisorTitle}
-      icon={<BookOpen className="w-4 h-4 text-[#58B4EE]" />}
-      className="space-y-3"
-    >
-      <p className="text-xs text-[#B2ADA6] leading-relaxed">{t.openingEmptyDesc}</p>
-      {hasNames ? (
-        <Button className="w-full" disabled={loadingGames} onClick={() => refreshGames(undefined, true)}>
-          {loadingGames ? <Spinner /> : <RefreshCw className="w-4 h-4" />}
-          <span>{t.loadRecentGames}</span>
-        </Button>
-      ) : (
-        <Button className="w-full" onClick={onOpenAccountModal ?? goAnalyze}>
-          <UserPlus className="w-4 h-4" />
-          <span>{t.enterUsername}</span>
-        </Button>
-      )}
-    </Card>
-  );
-
   return (
-    <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[minmax(360px,440px)_1fr] lg:gap-6 lg:px-6 lg:py-4 overflow-hidden">
-      {/* MOBILE TOP STICKY COLOR SUMMARY (< lg, only when games exist) */}
-      {games.length > 0 && (
-        <div className="lg:hidden sticky top-0 z-20 shrink-0 px-3 pt-2.5 pb-2 border-b border-white/[0.06] bg-[#302E2B]/90 backdrop-blur-xs">
-          {colorCards}
-        </div>
-      )}
-
-      {/* DESKTOP LEFT COLUMN (lg+): Color Filters + Interactive Board (Personal Deviation OR Legend Line) */}
-      <div className="hidden lg:flex flex-col gap-3 min-h-0 overflow-y-auto no-scrollbar pb-4">
-        {colorCards}
-        {activeDesktop.kind === "legend" ? (
-          <Card
-            title={activeDesktop.line.title[lang]}
-            icon={<Crown className="w-4 h-4 text-[#F7B731]" />}
-            right={
-              <Badge tone="yellow" className="shrink-0">
-                {activeDesktop.line.legend}
-              </Badge>
-            }
-          >
-            <LegendOpeningViewer line={activeDesktop.line} lang={lang} boardId="desktop-legend-board" />
-          </Card>
-        ) : (
-          <Card
-            title={activeDesktop.row.family}
-            icon={<ColorDot color={activeDesktop.row.color} />}
-            right={
-              <Badge
-                tone={
-                  activeDesktop.row.score >= 60 ? "green" : activeDesktop.row.score >= 40 ? "yellow" : "red"
-                }
-                className="font-mono-num"
-              >
-                {activeDesktop.row.score}%
-              </Badge>
-            }
-          >
-            <DeviationDetail
-              row={activeDesktop.row}
-              dev={desktopDev}
-              loading={desktopDevLoading}
-              lang={lang}
-              boardId="desktop-opening-board"
-            />
-          </Card>
-        )}
-      </div>
-
-      {/* RIGHT COLUMN (lg+) / SCROLLABLE BODY (< lg): Personal Openings + Classic / Legend Lines */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-0 py-2.5 lg:py-0 space-y-3 pb-6 no-scrollbar">
-        {connectPromptCard}
-        {coachTipBox}
-
-        {filteredRows.length > 0 && (
-          <ul className="space-y-2">
-            {filteredRows.map((r) => {
-              const key = `${r.color}-${r.family}`;
-              const isDesktopSelected =
-                activeDesktop.kind === "personal" &&
-                `${activeDesktop.row.color}-${activeDesktop.row.family}` === key;
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+      {/* Sticky Clean 4-Category Pill Switcher */}
+      <div className="sticky top-0 z-20 shrink-0 px-3 lg:px-6 py-2 border-b border-white/[0.06] bg-[#302E2B]/95 backdrop-blur-xs">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+            {categoryTabs.map((item) => {
+              const active = category === item.id;
+              const Icon = item.Icon;
               return (
-                <OpeningItem
-                  key={key}
-                  row={r}
-                  lang={lang}
-                  selectedDesktop={isDesktopSelected}
-                  onSelectDesktop={() => setDesktopSel({ kind: "personal", key })}
-                />
-              );
-            })}
-          </ul>
-        )}
-
-        {/* Classic / Legend Lines Section */}
-        <section className="space-y-2 pt-1">
-          <div className="flex items-center justify-between gap-2 px-0.5">
-            <div>
-              <h2 className="text-xs font-extrabold text-[#F3F1EC] flex items-center gap-1.5">
-                <Crown className="w-4 h-4 text-[#F7B731]" />
-                <span>{t.legendSectionTitle}</span>
-              </h2>
-              <p className="text-[11px] text-[#9E9992] mt-0.5">{t.legendSectionSub}</p>
-            </div>
-            <Badge tone="yellow" className="shrink-0 font-mono-num">
-              {LEGEND_OPENINGS.length}
-            </Badge>
-          </div>
-
-          <ul className="space-y-2">
-            {LEGEND_OPENINGS.map((line) => {
-              const isDesktopSelected =
-                activeDesktop.kind === "legend" && activeDesktop.line.id === line.id;
-              const isMobileOpen = openLegendMobile === line.id;
-              return (
-                <li
-                  key={line.id}
-                  className={`rounded-2xl border overflow-hidden shadow-xs transition-colors ${
-                    isDesktopSelected
-                      ? "bg-[#383531] lg:border-[#81B64C]/65 lg:ring-1 lg:ring-[#81B64C]/30 border-white/[0.06]"
-                      : "bg-[#302E2B] border-white/[0.06]"
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => selectCategory(item.id)}
+                  className={`h-8 shrink-0 whitespace-nowrap rounded-xl px-3 text-xs font-bold flex items-center gap-1.5 transition-all ${
+                    active
+                      ? "bg-[#81B64C] text-white border-b-2 border-[#5D8A33] shadow-xs"
+                      : "bg-[#262421] text-[#B2ADA6] border border-white/[0.06] hover:text-[#F3F1EC]"
                   }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDesktopSel({ kind: "legend", id: line.id });
-                      setOpenLegendMobile((prev) => (prev === line.id ? null : line.id));
-                    }}
-                    className="w-full p-3 text-left transition-colors hover:bg-white/[0.02] active:scale-[0.99]"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0 flex items-center gap-2">
-                        <ColorDot color={line.color} />
-                        <span className="font-extrabold text-xs text-[#F3F1EC] truncate">
-                          {line.title[lang]}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <Badge tone="yellow" className="text-[10px]">
-                          {line.legend}
-                        </Badge>
-                        <ChevronDown
-                          className={`lg:hidden w-4 h-4 text-[#9E9992] transition-transform duration-200 ${
-                            isMobileOpen ? "rotate-180" : ""
-                          }`}
-                        />
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 mt-1.5">
-                      <span className="text-[11px] text-[#9E9992] truncate">{line.subtitle[lang]}</span>
-                      <span className="text-[10px] font-mono-num text-[#858079] shrink-0">
-                        {line.era}
-                      </span>
-                    </div>
-                  </button>
-
-                  {/* Mobile inline interactive Legend Board */}
-                  <AnimatePresence initial={false}>
-                    {isMobileOpen && (
-                      <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        transition={{ duration: 0.16 }}
-                        className="lg:hidden border-t border-white/[0.06]"
-                      >
-                        <div className="p-3 bg-[#262421]">
-                          <LegendOpeningViewer
-                            line={line}
-                            lang={lang}
-                            boardId={`mobile-legend-${line.id}`}
-                          />
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </li>
+                  <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? "text-white" : item.color}`} />
+                  <span>{item.label}</span>
+                  {item.count !== undefined && (
+                    <span
+                      className={`font-mono-num text-[10px] px-1 rounded ${
+                        active ? "bg-black/20 text-white" : "bg-white/[0.06] text-[#9E9992]"
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  )}
+                </button>
               );
             })}
-          </ul>
-        </section>
+          </div>
+
+          {masteredTotal > 0 && (
+            <div className="hidden sm:flex items-center gap-1 shrink-0 rounded-xl bg-[#262421] border border-white/[0.06] px-2.5 py-1.5 text-[11px] font-extrabold font-mono-num text-[#A3D96C]">
+              <Trophy className="w-3.5 h-3.5 text-[#F7B731]" />
+              <span>
+                {masteredTotal}/{OPENINGS_CATALOG.length}
+              </span>
+            </div>
+          )}
+        </div>
       </div>
+
+      {/* ================= MY GAMES CATEGORY ================= */}
+      {category === "my_games" ? (
+        !games.length ? (
+          <div className="flex-1 min-h-0 overflow-y-auto flex items-center justify-center p-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-6">
+            <Card
+              title={t.openingAdvisorTitle}
+              icon={<BookOpen className="w-5 h-5 text-[#58B4EE]" />}
+              className="w-full max-w-md space-y-3"
+            >
+              <p className="text-xs text-[#B2ADA6] leading-relaxed">{t.openingEmptyDesc}</p>
+              <div className="space-y-2">
+                {hasNames ? (
+                  <Button className="w-full" disabled={loadingGames} onClick={() => refreshGames(undefined, true)}>
+                    {loadingGames ? <Spinner /> : <RefreshCw className="w-4 h-4" />}
+                    <span>{t.loadRecentGames}</span>
+                  </Button>
+                ) : (
+                  <Button className="w-full" onClick={onOpenAccountModal ?? goAnalyze}>
+                    <UserPlus className="w-4 h-4" />
+                    <span>{t.enterUsername}</span>
+                  </Button>
+                )}
+                <Button variant="secondary" className="w-full" onClick={() => selectCategory("white_attacks")}>
+                  <Swords className="w-4 h-4 text-[#81B64C]" />
+                  <span>{t.openCatWhite}</span>
+                </Button>
+              </div>
+            </Card>
+          </div>
+        ) : (
+          <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[minmax(360px,440px)_1fr] lg:gap-6 lg:px-6 lg:py-4 overflow-hidden">
+            {/* Desktop Left: Color Summary + Selected Personal Opening Deviation Board */}
+            <div className="hidden lg:flex flex-col gap-3 min-h-0 overflow-y-auto no-scrollbar pb-4">
+              {colorCards}
+              {activeMyRow && (
+                <Card
+                  title={activeMyRow.family}
+                  icon={<ColorDot color={activeMyRow.color} />}
+                  right={
+                    <Badge
+                      tone={activeMyRow.score >= 60 ? "green" : activeMyRow.score >= 40 ? "yellow" : "red"}
+                      className="font-mono-num"
+                    >
+                      {activeMyRow.score}%
+                    </Badge>
+                  }
+                >
+                  <DeviationDetail
+                    row={activeMyRow}
+                    dev={desktopDev}
+                    loading={desktopDevLoading}
+                    lang={lang}
+                    boardId="desktop-opening-board"
+                  />
+                </Card>
+              )}
+            </div>
+
+            {/* Right / Mobile Scrollable List */}
+            <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-0 py-2.5 lg:py-0 pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-6 space-y-2.5 no-scrollbar">
+              <div className="lg:hidden">{colorCards}</div>
+              {coachTipBox}
+              <ul className="space-y-2">
+                {filteredMyRows.map((r) => {
+                  const key = `${r.color}-${r.family}`;
+                  const isDesktopSelected = activeMyRow
+                    ? `${activeMyRow.color}-${activeMyRow.family}` === key
+                    : false;
+                  return (
+                    <OpeningItem
+                      key={key}
+                      row={r}
+                      lang={lang}
+                      selectedDesktop={isDesktopSelected}
+                      onSelectDesktop={() => setSelectedMyKey(key)}
+                    />
+                  );
+                })}
+              </ul>
+            </div>
+          </div>
+        )
+      ) : (
+        /* ================= CATALOG CATEGORIES (White Attacks / Black Defenses / Legends & Traps) ================= */
+        <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[minmax(400px,470px)_1fr] lg:gap-6 lg:px-6 lg:py-4 overflow-hidden">
+          {/* DESKTOP LEFT: Focused Learn & Drill Studio */}
+          <div className="hidden lg:flex flex-col min-h-0 overflow-y-auto no-scrollbar pb-4">
+            {activeCatalogOpening && (
+              <OpeningStudio
+                key={activeCatalogOpening.id}
+                opening={activeCatalogOpening}
+                mode={studioMode}
+                onModeChange={setStudioMode}
+                onNextOpening={goNextOpening}
+                boardId={`desktop-studio-${activeCatalogOpening.id}`}
+              />
+            )}
+          </div>
+
+          {/* RIGHT (Desktop: Card List) / MOBILE: Either Clean Card Grid OR Focused Mobile Studio */}
+          <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-0 py-3 lg:py-0 pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-6 no-scrollbar">
+            {/* Mobile Focused Studio View */}
+            {mobileDetailOpen && activeCatalogOpening ? (
+              <div className="lg:hidden space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => setMobileDetailOpen(false)}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#B2ADA6] hover:text-[#F3F1EC] py-1"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>{t.backToOpenings}</span>
+                </button>
+                <OpeningStudio
+                  key={`mobile-${activeCatalogOpening.id}`}
+                  opening={activeCatalogOpening}
+                  mode={studioMode}
+                  onModeChange={setStudioMode}
+                  onNextOpening={goNextOpening}
+                  boardId={`mobile-studio-${activeCatalogOpening.id}`}
+                />
+              </div>
+            ) : null}
+
+            {/* Clean Opening Cards (Always visible on Desktop; visible on Mobile when not in Studio) */}
+            <div className={`${mobileDetailOpen ? "hidden lg:block" : "block"} space-y-2.5`}>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
+                {catalogInCategory.map((item) => {
+                  const isSelected = activeCatalogOpening?.id === item.id;
+                  const mastery = openingMastery[item.id];
+                  const userMovesCount = item.moves.filter(
+                    (_, idx) => (idx % 2 === 0 ? "w" : "b") === item.color,
+                  ).length;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => openCatalogCard(item)}
+                      className={`w-full text-left rounded-2xl p-3.5 border transition-all active:scale-[0.99] shadow-xs space-y-2 ${
+                        isSelected
+                          ? "bg-[#383531] lg:border-[#81B64C]/70 lg:ring-1 lg:ring-[#81B64C]/35 border-white/[0.06]"
+                          : "bg-[#302E2B] border-white/[0.06] hover:border-white/[0.15]"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex items-center gap-2">
+                          <ColorDot color={item.color} />
+                          <span className="font-extrabold text-sm text-[#F3F1EC] truncate">
+                            {item.title[lang]}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {mastery ? (
+                            <Badge tone="green">
+                              <CheckCircle2 className="w-3 h-3" />
+                              <span>{t.masteredBadge}</span>
+                            </Badge>
+                          ) : (
+                            <Badge tone={item.category === "legends_traps" ? "yellow" : "slate"}>
+                              {item.tag[lang]}
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+
+                      <p className="text-xs text-[#B2ADA6] leading-snug">{item.subtitle[lang]}</p>
+
+                      <div className="flex items-center justify-between gap-2 pt-1 text-[11px] font-mono-num text-[#9E9992]">
+                        <span className="flex items-center gap-2">
+                          <span>{t.movesCount(userMovesCount)}</span>
+                          <span>·</span>
+                          <span className="font-sans text-[#A3D96C] font-bold">
+                            {t.modeLearn} &amp; {t.modeDrill}
+                          </span>
+                        </span>
+                        <ArrowRight className="w-3.5 h-3.5 text-[#81B64C]" />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-/* ------------------------------------------------------------------ */
+/* ==================================================================
+   Focused Opening Studio: Learn (Step-Through) + Drill (Play Book Moves)
+   ================================================================== */
 
-const LegendOpeningViewer = memo(function LegendOpeningViewer({
-  line,
-  lang,
+const OpeningStudio = memo(function OpeningStudio({
+  opening,
+  mode,
+  onModeChange,
+  onNextOpening,
   boardId,
 }: {
-  line: LegendOpening;
-  lang: Lang;
+  opening: CatalogOpening;
+  mode: StudioMode;
+  onModeChange: (m: StudioMode) => void;
+  onNextOpening: () => void;
   boardId: string;
 }) {
+  const { lang, openingMastery, recordOpeningMastery } = useStore();
   const t = COPY[lang];
-  const positions = useMemo(() => buildLegendPositions(line), [line]);
-  const total = line.moves.length;
-  const [step, setStep] = useState<number>(total);
+  const positions = useMemo(() => buildOpeningPositions(opening), [opening]);
+  const total = opening.moves.length;
+  const isMastered = Boolean(openingMastery[opening.id]);
+
+  // LEARN STATE
+  const [learnStep, setLearnStep] = useState<number>(total);
+
+  // DRILL STATE
+  const [drillPly, setDrillPly] = useState<number>(0);
+  const [drillFen, setDrillFen] = useState<string>(positions.fens[0]);
+  const [drillLastMove, setDrillLastMove] = useState<{ from: string; to: string } | null>(null);
+  const [drillFeedback, setDrillFeedback] = useState<BoardFeedback | null>(null);
+  const [drillHint, setDrillHint] = useState(false);
+  const [drillStreak, setDrillStreak] = useState(0);
+  const [drillMsg, setDrillMsg] = useState<{ text: string; tone: "ok" | "error" | "info" } | null>(null);
+  const [drillCompleted, setDrillCompleted] = useState(false);
+  const [earnedXp, setEarnedXp] = useState<number | null>(null);
+  const [burstKey, setBurstKey] = useState(0);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearTimers = () => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
 
   useEffect(() => {
-    setStep(line.moves.length);
-  }, [line.id, line.moves.length]);
+    return clearTimers;
+  }, []);
 
-  const goStep = (next: number) => {
+  const resetDrill = useCallback(() => {
+    clearTimers();
+    setDrillPly(0);
+    setDrillFen(positions.fens[0]);
+    setDrillLastMove(null);
+    setDrillFeedback(null);
+    setDrillHint(false);
+    setDrillStreak(0);
+    setDrillMsg(null);
+    setDrillCompleted(false);
+    setEarnedXp(null);
+  }, [positions.fens]);
+
+  useEffect(() => {
+    setLearnStep(total);
+    resetDrill();
+  }, [opening.id, total, resetDrill]);
+
+  useEffect(() => {
+    if (mode === "drill") {
+      resetDrill();
+    } else {
+      clearTimers();
+    }
+  }, [mode, resetDrill]);
+
+  // Count how many user-side moves exist in this line
+  const userMovePlies = useMemo(
+    () =>
+      opening.moves
+        .map((_, idx) => idx)
+        .filter((idx) => (idx % 2 === 0 ? "w" : "b") === opening.color),
+    [opening.moves, opening.color],
+  );
+  const userMovesDone = userMovePlies.filter((idx) => idx < drillPly).length;
+  const drillPct = userMovePlies.length ? Math.round((userMovesDone / userMovePlies.length) * 100) : 0;
+
+  const isUsersTurnInDrill =
+    mode === "drill" &&
+    !drillCompleted &&
+    drillPly < total &&
+    (drillPly % 2 === 0 ? "w" : "b") === opening.color;
+
+  // Auto-play opponent replies during Drill mode
+  useEffect(() => {
+    if (mode !== "drill" || drillCompleted) return;
+    if (drillPly >= total) {
+      return;
+    }
+    const turnColor = drillPly % 2 === 0 ? "w" : "b";
+    if (turnColor !== opening.color) {
+      clearTimers();
+      timerRef.current = setTimeout(() => {
+        const nextPly = drillPly + 1;
+        setDrillFen(positions.fens[nextPly]);
+        setDrillLastMove(positions.lastMoves[nextPly]);
+        setDrillFeedback(null);
+        setDrillHint(false);
+        playMoveSanSound(opening.moves[drillPly]);
+        setDrillPly(nextPly);
+
+        if (nextPly >= total) {
+          const xp = recordOpeningMastery(opening.id, drillStreak);
+          setEarnedXp(xp);
+          setDrillCompleted(true);
+          setBurstKey((k) => k + 1);
+          playChessSound("celebrate");
+        }
+      }, 380);
+    }
+    return clearTimers;
+  }, [
+    mode,
+    drillCompleted,
+    drillPly,
+    total,
+    opening.color,
+    opening.id,
+    opening.moves,
+    positions.fens,
+    positions.lastMoves,
+    recordOpeningMastery,
+    drillStreak,
+  ]);
+
+  const handleDrillMove = useCallback(
+    (from: string, to: string, promotion?: string) => {
+      if (!isUsersTurnInDrill || drillFeedback?.type === "wrong") return false;
+      const baseFen = positions.fens[drillPly];
+      const expectedSan = opening.moves[drillPly];
+      const expectedUci = positions.ucis[drillPly];
+
+      const c = new Chess(baseFen);
+      let moved;
+      try {
+        moved = c.move({ from, to, promotion });
+      } catch {
+        return false;
+      }
+
+      const playedUci = moved.from + moved.to + (moved.promotion ?? "");
+      if (moved.san === expectedSan || playedUci === expectedUci) {
+        const nextPly = drillPly + 1;
+        const nextStreak = drillStreak + 1;
+        setDrillFen(c.fen());
+        setDrillLastMove({ from, to });
+        setDrillFeedback({ square: to, type: "correct" });
+        setDrillHint(false);
+        setDrillStreak(nextStreak);
+
+        const noteForStep = opening.stepNotes[nextPly]?.[lang];
+        setDrillMsg({
+          text: noteForStep ? `${t.drillCorrectMove(moved.san)} ${noteForStep}` : t.drillCorrectMove(moved.san),
+          tone: "ok",
+        });
+
+        // Check if this was the final user move (or final move in line)
+        const remainingUserMoves = userMovePlies.some((idx) => idx >= nextPly);
+        setDrillPly(nextPly);
+
+        if (!remainingUserMoves || nextPly >= total) {
+          const xp = recordOpeningMastery(opening.id, nextStreak);
+          setEarnedXp(xp);
+          setDrillCompleted(true);
+          setBurstKey((k) => k + 1);
+          playChessSound("celebrate");
+        } else {
+          playChessSound("correct");
+        }
+        return true;
+      }
+
+      // Wrong move -> brief shake and snap back cleanly
+      setDrillStreak(0);
+      playChessSound("wrong");
+      setDrillFen(c.fen());
+      setDrillLastMove({ from, to });
+      setDrillFeedback({ square: to, type: "wrong" });
+      setDrillMsg({ text: t.drillWrongMove, tone: "error" });
+
+      clearTimers();
+      timerRef.current = setTimeout(() => {
+        setDrillFen(baseFen);
+        setDrillLastMove(positions.lastMoves[drillPly]);
+        setDrillFeedback(null);
+      }, 420);
+      return true;
+    },
+    [
+      isUsersTurnInDrill,
+      drillFeedback?.type,
+      positions.fens,
+      positions.ucis,
+      positions.lastMoves,
+      drillPly,
+      opening.moves,
+      opening.stepNotes,
+      opening.id,
+      drillStreak,
+      lang,
+      t,
+      userMovePlies,
+      total,
+      recordOpeningMastery,
+    ],
+  );
+
+  const drillHintArrows = useMemo(() => {
+    if (mode !== "drill" || !drillHint || !isUsersTurnInDrill) return [];
+    const uci = positions.ucis[drillPly];
+    if (!uci || uci.length < 4) return [];
+    return [{ from: uci.slice(0, 2), to: uci.slice(2, 4), color: "rgba(129, 182, 76, 0.92)" }];
+  }, [mode, drillHint, isUsersTurnInDrill, positions.ucis, drillPly]);
+
+  const goLearnStep = (next: number) => {
     const clamped = Math.max(0, Math.min(total, next));
-    if (clamped === step) return;
-    setStep(clamped);
+    if (clamped === learnStep) return;
+    setLearnStep(clamped);
     if (clamped > 0) {
-      playMoveSanSound(line.moves[clamped - 1]);
+      playMoveSanSound(opening.moves[clamped - 1]);
     } else {
       playChessSound("move");
     }
   };
 
-  const currentFen = positions.fens[step] ?? positions.fens[0];
-  const currentLastMove = positions.lastMoves[step] ?? null;
+  const activeLearnNote =
+    learnStep === 0 ? t.tapMoveToLearn : opening.stepNotes[learnStep]?.[lang] ?? opening.idea[lang];
 
   return (
-    <div className="space-y-3">
-      <div className="w-full max-w-[280px] lg:max-w-[330px] mx-auto">
+    <Card className="space-y-3 relative">
+      <ConfettiBurst burstKey={burstKey} />
+
+      {/* Studio Header: Title + Mastery Badge + Learn | Drill Switcher */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0 flex items-center gap-2">
+            <ColorDot color={opening.color} />
+            <div className="min-w-0">
+              <h3 className="text-sm font-extrabold text-[#F3F1EC] truncate">{opening.title[lang]}</h3>
+              <p className="text-[11px] text-[#9E9992] truncate">{opening.subtitle[lang]}</p>
+            </div>
+          </div>
+          {isMastered ? (
+            <Badge tone="green" className="shrink-0">
+              <CheckCircle2 className="w-3 h-3" />
+              <span>{t.masteredBadge}</span>
+            </Badge>
+          ) : (
+            <Badge tone={opening.category === "legends_traps" ? "yellow" : "slate"} className="shrink-0">
+              {opening.tag[lang]}
+            </Badge>
+          )}
+        </div>
+
+        {/* Clean 2-Mode Switcher: Learn | Drill */}
+        <div className="p-1 rounded-xl bg-[#262421] border border-white/[0.06] grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            onClick={() => onModeChange("learn")}
+            className={`h-8 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+              mode === "learn"
+                ? "bg-[#3B3834] text-[#F3F1EC] border-b-2 border-[#22201E] shadow-xs"
+                : "text-[#9E9992] hover:text-[#F3F1EC]"
+            }`}
+          >
+            <GraduationCap className={`w-3.5 h-3.5 ${mode === "learn" ? "text-[#58B4EE]" : ""}`} />
+            <span>{t.modeLearn}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onModeChange("drill")}
+            className={`h-8 rounded-lg text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all ${
+              mode === "drill"
+                ? "bg-[#81B64C] text-white border-b-2 border-[#5D8A33] shadow-xs"
+                : "text-[#9E9992] hover:text-[#F3F1EC]"
+            }`}
+          >
+            <Dumbbell className="w-3.5 h-3.5" />
+            <span>{t.modeDrill}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Interactive Chessboard */}
+      <div className="w-full max-w-[min(100%,42dvh)] lg:max-w-[360px] mx-auto">
         <Board
-          fen={currentFen}
-          orientation={line.color === "w" ? "white" : "black"}
-          lastMove={currentLastMove}
+          fen={mode === "learn" ? positions.fens[learnStep] : drillFen}
+          orientation={opening.color === "w" ? "white" : "black"}
+          lastMove={mode === "learn" ? positions.lastMoves[learnStep] : drillLastMove}
+          arrows={drillHintArrows}
+          feedback={mode === "drill" ? drillFeedback : null}
+          onMove={mode === "drill" && isUsersTurnInDrill ? handleDrillMove : undefined}
           id={boardId}
         />
       </div>
 
-      {/* Step-through controls */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="font-mono-num font-bold text-[#B2ADA6]">
-            {t.legendMoveStep(step, total)}
-          </span>
-          {step > 0 ? (
-            <span className="font-mono-num font-extrabold text-[#A3D96C]">
-              {moveLabel(Math.ceil(step / 2), step % 2 === 1 ? "w" : "b", line.moves[step - 1])}
-            </span>
-          ) : (
-            <span className="text-[11px] text-[#9E9992]">{t.startPosition}</span>
-          )}
-        </div>
+      {/* ================= LEARN CONTROLS ================= */}
+      {mode === "learn" ? (
+        <div className="space-y-2.5">
+          {/* 1-Sentence Coaching Idea Box */}
+          <div className="rounded-xl bg-[#262421] border border-white/[0.06] p-3 space-y-1">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="font-extrabold text-[#F7B731] flex items-center gap-1.5">
+                <Lightbulb className="w-3.5 h-3.5 text-[#F7B731]" />
+                <span>{t.legendMainIdea}</span>
+              </span>
+              {learnStep > 0 ? (
+                <span className="font-mono-num font-extrabold text-[#A3D96C]">
+                  {moveLabel(Math.ceil(learnStep / 2), learnStep % 2 === 1 ? "w" : "b", opening.moves[learnStep - 1])}
+                </span>
+              ) : (
+                <span className="text-[#9E9992]">{t.startPosition}</span>
+              )}
+            </div>
+            <p className="text-xs text-[#D1CCC4] leading-relaxed">{activeLearnNote}</p>
+          </div>
 
-        <div className="grid grid-cols-4 gap-1.5">
-          <button
-            type="button"
-            onClick={() => goStep(0)}
-            disabled={step === 0}
-            aria-label="Start"
-            className="h-8 rounded-lg bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#F3F1EC] disabled:opacity-35 flex items-center justify-center transition-all active:translate-y-[1px]"
-          >
-            <SkipBack className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => goStep(step - 1)}
-            disabled={step === 0}
-            aria-label="Previous"
-            className="h-8 rounded-lg bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#F3F1EC] disabled:opacity-35 flex items-center justify-center transition-all active:translate-y-[1px]"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => goStep(step + 1)}
-            disabled={step >= total}
-            aria-label="Next"
-            className="h-8 rounded-lg bg-[#81B64C] hover:bg-[#8CC255] border-b-2 border-[#5D8A33] text-white disabled:opacity-35 flex items-center justify-center transition-all active:translate-y-[1px]"
-          >
-            <ChevronRight className="w-4 h-4 stroke-[2.5]" />
-          </button>
-          <button
-            type="button"
-            onClick={() => goStep(total)}
-            disabled={step >= total}
-            aria-label="End"
-            className="h-8 rounded-lg bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#F3F1EC] disabled:opacity-35 flex items-center justify-center transition-all active:translate-y-[1px]"
-          >
-            <SkipForward className="w-3.5 h-3.5" />
-          </button>
-        </div>
+          {/* Step Buttons */}
+          <div className="grid grid-cols-4 gap-1.5">
+            <button
+              type="button"
+              onClick={() => goLearnStep(0)}
+              disabled={learnStep === 0}
+              aria-label="Start"
+              className="h-8 rounded-lg bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#F3F1EC] disabled:opacity-35 flex items-center justify-center transition-all active:translate-y-[1px]"
+            >
+              <SkipBack className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => goLearnStep(learnStep - 1)}
+              disabled={learnStep === 0}
+              aria-label="Previous"
+              className="h-8 rounded-lg bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#F3F1EC] disabled:opacity-35 flex items-center justify-center transition-all active:translate-y-[1px]"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => goLearnStep(learnStep + 1)}
+              disabled={learnStep >= total}
+              aria-label="Next"
+              className="h-8 rounded-lg bg-[#81B64C] hover:bg-[#8CC255] border-b-2 border-[#5D8A33] text-white disabled:opacity-35 flex items-center justify-center transition-all active:translate-y-[1px]"
+            >
+              <ChevronRight className="w-4 h-4 stroke-[2.5]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => goLearnStep(total)}
+              disabled={learnStep >= total}
+              aria-label="End"
+              className="h-8 rounded-lg bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#F3F1EC] disabled:opacity-35 flex items-center justify-center transition-all active:translate-y-[1px]"
+            >
+              <SkipForward className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
-        {/* Clickable Move Strip */}
-        <div className="flex flex-wrap gap-1 pt-0.5">
-          {line.moves.map((san, idx) => {
-            const plyNum = idx + 1;
-            const active = step === plyNum;
-            const prefix = idx % 2 === 0 ? `${idx / 2 + 1}.` : "";
-            return (
-              <button
-                key={`${line.id}-${idx}`}
-                type="button"
-                onClick={() => goStep(plyNum)}
-                className={`px-1.5 py-0.5 rounded-md text-[11px] font-mono-num font-bold transition-colors ${
-                  active
-                    ? "bg-[#81B64C] text-white"
-                    : "bg-[#302E2B] text-[#C4BFB8] hover:text-[#F3F1EC] border border-white/[0.06]"
+          {/* Clickable Move Chips */}
+          <div className="flex flex-wrap gap-1">
+            {opening.moves.map((san, idx) => {
+              const plyNum = idx + 1;
+              const active = learnStep === plyNum;
+              const prefix = idx % 2 === 0 ? `${idx / 2 + 1}.` : "";
+              return (
+                <button
+                  key={`${opening.id}-${idx}`}
+                  type="button"
+                  onClick={() => goLearnStep(plyNum)}
+                  className={`px-1.5 py-0.5 rounded-md text-[11px] font-mono-num font-bold transition-colors ${
+                    active
+                      ? "bg-[#81B64C] text-white"
+                      : "bg-[#262421] text-[#C4BFB8] hover:text-[#F3F1EC] border border-white/[0.06]"
+                  }`}
+                >
+                  {prefix}
+                  {san}
+                </button>
+              );
+            })}
+          </div>
+
+          <Button className="w-full" onClick={() => onModeChange("drill")}>
+            <Dumbbell className="w-4 h-4" />
+            <span>{t.startDrillCta}</span>
+            <ArrowRight className="w-4 h-4" />
+          </Button>
+        </div>
+      ) : (
+        /* ================= DRILL MODE CONTROLS ================= */
+        <div className="space-y-2.5">
+          {/* Progress Bar + Live Drill Streak */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-mono-num font-bold text-[#B2ADA6]">
+                {t.movesStepBadge(userMovesDone, userMovePlies.length)}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 font-mono-num font-extrabold text-xs ${
+                  drillStreak > 0 ? "text-[#FCD34D]" : "text-[#858079]"
                 }`}
               >
-                {prefix}
-                {san}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+                <Flame
+                  className={`w-3.5 h-3.5 ${drillStreak > 0 ? "text-[#F7B731] fill-current" : "text-[#858079]"}`}
+                />
+                <span>{t.streakLabel(drillStreak)}</span>
+              </span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-[#1E1C1A] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-[#81B64C] transition-all duration-300"
+                style={{ width: `${Math.max(drillPct > 0 ? 8 : 0, drillPct)}%` }}
+              />
+            </div>
+          </div>
 
-      {/* Concise 2-3 Sentence Main Idea */}
-      <div className="rounded-xl bg-[#302E2B] border border-white/[0.06] p-3 space-y-1">
-        <div className="text-[11px] font-extrabold text-[#F7B731] flex items-center gap-1.5">
-          <Lightbulb className="w-3.5 h-3.5 text-[#F7B731]" />
-          <span>
-            {t.legendMainIdea} · {line.legend}
-          </span>
+          {/* Drill Status / Mastery Banner */}
+          {drillCompleted ? (
+            <motion.div
+              initial={{ scale: 0.94, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: "spring", stiffness: 420, damping: 24 }}
+              className="rounded-2xl bg-[#81B64C]/20 border border-[#81B64C]/45 p-3 space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-[#A3D96C] flex items-center gap-1.5">
+                  <Trophy className="w-4 h-4 text-[#F7B731]" />
+                  <span>{t.drillMasteredTitle}</span>
+                </span>
+                {earnedXp && (
+                  <Badge tone="green" className="font-mono-num">
+                    <Zap className="w-3 h-3 fill-current" />
+                    {t.xpEarned(earnedXp)}
+                  </Badge>
+                )}
+              </div>
+              <p className="text-[11px] text-[#D1CCC4] leading-relaxed">
+                {t.drillMasteredDesc(earnedXp ?? 35)}
+              </p>
+            </motion.div>
+          ) : drillMsg ? (
+            <div
+              className={`rounded-xl px-3 py-2 text-xs font-bold flex items-start gap-2 ${
+                drillMsg.tone === "ok"
+                  ? "bg-[#81B64C]/18 border border-[#81B64C]/35 text-[#A3D96C]"
+                  : "bg-[#E05A47]/18 border border-[#E05A47]/30 text-[#F58273]"
+              }`}
+            >
+              {drillMsg.tone === "ok" ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-[#81B64C] mt-0.5" />
+              ) : (
+                <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              )}
+              <span className="leading-snug">{drillMsg.text}</span>
+            </div>
+          ) : (
+            <div className="rounded-xl bg-[#262421] border border-white/[0.06] px-3 py-2 text-xs font-bold text-[#F3F1EC] flex items-center justify-center gap-2">
+              <ColorDot color={opening.color} />
+              <span>
+                {isUsersTurnInDrill ? t.drillPlayMove(colorLabel(opening.color, lang)) : t.drillOppThinking}
+              </span>
+            </div>
+          )}
+
+          {/* Action Buttons */}
+          {drillCompleted ? (
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="secondary" onClick={resetDrill}>
+                <RotateCcw className="w-4 h-4" />
+                <span>{t.drillAgainBtn}</span>
+              </Button>
+              <Button onClick={onNextOpening}>
+                <span>{t.nextOpeningBtn}</span>
+                <ArrowRight className="w-4 h-4" />
+              </Button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="secondary" onClick={() => setDrillHint(true)} disabled={!isUsersTurnInDrill || drillHint}>
+                <Lightbulb className="w-4 h-4 text-[#F7B731]" />
+                <span>{t.hintBtn}</span>
+              </Button>
+              <Button variant="ghost" onClick={resetDrill}>
+                <RotateCcw className="w-4 h-4" />
+                <span>{t.restartBtn}</span>
+              </Button>
+            </div>
+          )}
         </div>
-        <p className="text-xs text-[#D1CCC4] leading-relaxed">{line.idea[lang]}</p>
-      </div>
-    </div>
+      )}
+    </Card>
   );
 });
 
-/* ------------------------------------------------------------------ */
+/* ==================================================================
+   Personal Game Deviation Viewer (My Games)
+   ================================================================== */
 
 function DeviationDetail({
   row,

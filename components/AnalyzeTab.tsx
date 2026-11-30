@@ -380,7 +380,7 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
 
       {/* First-Time Account Setup (With Empathetic Coach Hook & 1-Click Demo Game) */}
       {!hasNames && !current && !progress && hydrated && (
-        <div className="flex-1 min-h-0 flex items-center justify-center p-4 overflow-y-auto">
+        <div className="flex-1 min-h-0 flex items-center justify-center p-4 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 overflow-y-auto">
           <div className="w-full max-w-sm lg:max-w-4xl lg:grid lg:grid-cols-[minmax(360px,420px)_1fr] lg:gap-8 lg:items-center space-y-3 lg:space-y-0">
             {/* Desktop Left Board Showcase */}
             <div className="hidden lg:block opacity-90 pointer-events-none">
@@ -491,7 +491,7 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
 
       {/* Account Loading or Ready State */}
       {hasNames && !current && !progress && (
-        <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-5">
+        <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-5 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6">
           {loadingGames ? (
             <Card className="w-full max-w-sm space-y-3">
               <div className="flex items-center gap-2.5 text-sm font-bold text-[#F3F1EC]">
@@ -1240,7 +1240,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
         <div className="hidden lg:block shrink-0 mb-3">{subTabBar}</div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-0 py-2.5 lg:py-0 no-scrollbar">
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-0 py-2.5 lg:py-0 pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-6 no-scrollbar">
           {subTab === "coach" && (
             <div className="space-y-2.5 pb-4">
               {!coach ? (

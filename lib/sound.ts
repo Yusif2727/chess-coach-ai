@@ -32,7 +32,7 @@ export function setSoundMuted(muted: boolean): void {
   } catch {}
 }
 
-export type SoundType = "move" | "capture" | "check" | "correct" | "wrong";
+export type SoundType = "move" | "capture" | "check" | "correct" | "celebrate" | "wrong";
 
 export function playChessSound(type: SoundType): void {
   if (isSoundMuted()) return;
@@ -117,6 +117,26 @@ export function playChessSound(type: SoundType): void {
       gain.connect(ctx.destination);
       osc.start(start);
       osc.stop(start + 0.145);
+    });
+    return;
+  }
+
+  if (type === "celebrate") {
+    // Crisp joyful 3-note triad chime for puzzle solve & opening mastery
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const start = now + idx * 0.055;
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, start);
+
+      gain.gain.setValueAtTime(0.14, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.22);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.23);
     });
     return;
   }

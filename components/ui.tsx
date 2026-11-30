@@ -295,6 +295,43 @@ export function CoachAvatar({
   );
 }
 
+const CONFETTI_PIECES = [
+  { x: -72, y: -38, rot: -45, color: "#81B64C", delay: 0 },
+  { x: -50, y: -62, rot: 35, color: "#F7B731", delay: 0.02 },
+  { x: -24, y: -74, rot: -25, color: "#58B4EE", delay: 0.01 },
+  { x: 0, y: -78, rot: 60, color: "#A3D96C", delay: 0.03 },
+  { x: 26, y: -72, rot: -40, color: "#F7B731", delay: 0.01 },
+  { x: 52, y: -58, rot: 45, color: "#81B64C", delay: 0.02 },
+  { x: 74, y: -34, rot: -55, color: "#58B4EE", delay: 0 },
+  { x: -62, y: -12, rot: 70, color: "#F59E0B", delay: 0.04 },
+  { x: 64, y: -10, rot: -65, color: "#A3D96C", delay: 0.04 },
+  { x: -34, y: -44, rot: 20, color: "#F3F1EC", delay: 0.02 },
+  { x: 36, y: -42, rot: -30, color: "#81B64C", delay: 0.03 },
+  { x: 10, y: -54, rot: 50, color: "#F7B731", delay: 0.01 },
+];
+
+export function ConfettiBurst({ burstKey }: { burstKey: number }) {
+  if (burstKey <= 0) return null;
+  return (
+    <div
+      key={burstKey}
+      aria-hidden
+      className="pointer-events-none absolute inset-x-0 top-1/2 flex items-center justify-center overflow-visible z-30"
+    >
+      {CONFETTI_PIECES.map((p, i) => (
+        <motion.span
+          key={i}
+          initial={{ x: 0, y: 0, scale: 0.4, opacity: 1, rotate: 0 }}
+          animate={{ x: p.x, y: p.y, scale: [0.6, 1.15, 0.7], opacity: [1, 1, 0], rotate: p.rot }}
+          transition={{ duration: 0.65, delay: p.delay, ease: "easeOut" }}
+          className="absolute h-2 w-2 rounded-xs shadow-xs"
+          style={{ backgroundColor: p.color }}
+        />
+      ))}
+    </div>
+  );
+}
+
 export function BottomSheet({
   open,
   onClose,
@@ -323,11 +360,13 @@ export function BottomSheet({
             onClick={onClose}
           />
           <motion.div
+            role="dialog"
+            aria-modal="true"
             initial={{ y: "100%" }}
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
             transition={{ type: "spring", damping: 28, stiffness: 320 }}
-            className="relative z-10 w-full max-w-lg mx-auto max-h-[84dvh] flex flex-col rounded-t-3xl bg-[#302E2B] border-t border-x border-white/[0.08] shadow-2xl overflow-hidden pb-safe"
+            className="relative z-10 w-full max-w-lg mx-auto max-h-[84dvh] flex flex-col rounded-t-3xl bg-[#302E2B] border-t border-x border-white/[0.08] shadow-2xl overflow-hidden pb-[max(0.75rem,env(safe-area-inset-bottom))]"
           >
             <div className="flex justify-center pt-2.5 pb-1">
               <span className="h-1.5 w-10 rounded-full bg-white/[0.15]" />

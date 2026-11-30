@@ -4,7 +4,17 @@ import { validateAndEnrichPuzzle } from "@/lib/analyzer";
 import { clearGamesMemoryCache, fetchAllGames } from "@/lib/fetchGames";
 import { COPY, DEFAULT_LANG } from "@/lib/i18n";
 import { KEYS, load, save } from "@/lib/storage";
-import type { CoachProfile, CoachResponse, GameAnalysis, GameSummary, Lang, Puzzle, Theme } from "@/lib/types";
+import type {
+  CoachProfile,
+  CoachResponse,
+  GameAnalysis,
+  GameSummary,
+  Lang,
+  OpeningMastery,
+  Puzzle,
+  PuzzleProgress,
+  Theme,
+} from "@/lib/types";
 
 export interface Usernames {
   chesscom: string;
@@ -18,6 +28,7 @@ export interface StoredAnalysis {
 }
 
 const DEFAULT_COACH_PROFILE: CoachProfile = { name: "", avatar: null };
+const DEFAULT_PUZZLE_PROGRESS: PuzzleProgress = { xp: 0, streak: 0, bestStreak: 0, solvedPackIds: [] };
 
 function applyDocumentTheme(next: Theme) {
   if (typeof document === "undefined") return;
@@ -44,6 +55,11 @@ interface Store {
   coachProfile: CoachProfile;
   setCoachProfile: (patch: Partial<CoachProfile>) => void;
   resetCoachProfile: () => void;
+  puzzleProgress: PuzzleProgress;
+  recordPuzzleSolve: (packId?: string) => { xpGained: number; nextStreak: number };
+  resetPuzzleStreak: () => void;
+  openingMastery: OpeningMastery;
+  recordOpeningMastery: (openingId: string, streak: number) => number;
   usernames: Usernames;
   setUsernames: (u: Usernames) => void;
   switchAccount: (u: Usernames) => Promise<GameSummary[]>;
@@ -74,6 +90,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(DEFAULT_LANG);
   const [theme, setThemeState] = useState<Theme>("dark");
   const [coachProfile, setCoachProfileState] = useState<CoachProfile>(DEFAULT_COACH_PROFILE);
+  const [puzzleProgress, setPuzzleProgress] = useState<PuzzleProgress>(DEFAULT_PUZZLE_PROGRESS);
+  const [openingMastery, setOpeningMastery] = useState<OpeningMastery>({});
   const [usernames, setUsernamesState] = useState<Usernames>({ chesscom: "", lichess: "" });
   const [games, setGamesState] = useState<GameSummary[]>([]);
   const [current, setCurrentState] = useState<StoredAnalysis | null>(null);
@@ -105,6 +123,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       name: typeof savedCoach?.name === "string" ? savedCoach.name : "",
       avatar: typeof savedCoach?.avatar === "string" ? savedCoach.avatar : null,
     });
+
+    const savedProg = load<PuzzleProgress>(KEYS.puzzleProgress, DEFAULT_PUZZLE_PROGRESS);
+    setPuzzleProgress({
+      xp: typeof savedProg?.xp === "number" ? savedProg.xp : 0,
+      streak: typeof savedProg?.streak === "number" ? savedProg.streak : 0,
+      bestStreak: typeof savedProg?.bestStreak === "number" ? savedProg.bestStreak : 0,
+      solvedPackIds: Array.isArray(savedProg?.solvedPackIds) ? savedProg.solvedPackIds : [],
+    });
+
+    const savedMastery = load<OpeningMastery>(KEYS.openingMastery, {});
+    setOpeningMastery(savedMastery && typeof savedMastery === "object" ? savedMastery : {});
 
     const savedNames = load(KEYS.usernames, { chesscom: "", lichess: "" });
     const savedGames = load<GameSummary[]>(KEYS.games, []);
@@ -190,6 +219,60 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const resetCoachProfile = useCallback(() => {
     setCoachProfileState(DEFAULT_COACH_PROFILE);
     save(KEYS.coachProfile, DEFAULT_COACH_PROFILE);
+  }, []);
+
+  const recordPuzzleSolve = useCallback((packId?: string) => {
+    let xpGained = 25;
+    let nextStreak = 1;
+    setPuzzleProgress((prev) => {
+      nextStreak = prev.streak + 1;
+      xpGained = 20 + Math.min(30, nextStreak * 5);
+      const solvedPackIds =
+        packId && !prev.solvedPackIds.includes(packId)
+          ? [...prev.solvedPackIds, packId]
+          : prev.solvedPackIds;
+      const next: PuzzleProgress = {
+        xp: prev.xp + xpGained,
+        streak: nextStreak,
+        bestStreak: Math.max(prev.bestStreak, nextStreak),
+        solvedPackIds,
+      };
+      save(KEYS.puzzleProgress, next);
+      return next;
+    });
+    return { xpGained, nextStreak };
+  }, []);
+
+  const resetPuzzleStreak = useCallback(() => {
+    setPuzzleProgress((prev) => {
+      if (prev.streak === 0) return prev;
+      const next: PuzzleProgress = { ...prev, streak: 0 };
+      save(KEYS.puzzleProgress, next);
+      return next;
+    });
+  }, []);
+
+  const recordOpeningMastery = useCallback((openingId: string, streak: number) => {
+    const xpGained = 35;
+    setOpeningMastery((prev) => {
+      const cur = prev[openingId];
+      const next: OpeningMastery = {
+        ...prev,
+        [openingId]: {
+          completions: (cur?.completions ?? 0) + 1,
+          bestStreak: Math.max(cur?.bestStreak ?? 0, streak),
+          masteredAt: Date.now(),
+        },
+      };
+      save(KEYS.openingMastery, next);
+      return next;
+    });
+    setPuzzleProgress((prev) => {
+      const next: PuzzleProgress = { ...prev, xp: prev.xp + xpGained };
+      save(KEYS.puzzleProgress, next);
+      return next;
+    });
+    return xpGained;
   }, []);
 
   const setUsernames = useCallback((u: Usernames) => {
@@ -341,6 +424,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       coachProfile,
       setCoachProfile,
       resetCoachProfile,
+      puzzleProgress,
+      recordPuzzleSolve,
+      resetPuzzleStreak,
+      openingMastery,
+      recordOpeningMastery,
       usernames,
       setUsernames,
       switchAccount,
@@ -371,6 +459,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       coachProfile,
       setCoachProfile,
       resetCoachProfile,
+      puzzleProgress,
+      recordPuzzleSolve,
+      resetPuzzleStreak,
+      openingMastery,
+      recordOpeningMastery,
       usernames,
       setUsernames,
       switchAccount,

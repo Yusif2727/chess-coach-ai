@@ -201,7 +201,7 @@ function Shell() {
   const coachDisplayName = coachProfile.name.trim() || t.defaultCoachName;
 
   return (
-    <div className="h-dvh w-full max-w-lg md:max-w-3xl lg:max-w-6xl mx-auto overflow-hidden flex flex-col bg-[#262421] text-[#F3F1EC] lg:border-x lg:border-white/[0.05]">
+    <div className="min-h-[100dvh] h-[100dvh] w-full max-w-lg md:max-w-3xl lg:max-w-6xl mx-auto overflow-hidden flex flex-col bg-[#262421] text-[#F3F1EC] lg:border-x lg:border-white/[0.05]">
       {/* Global Account Error Toast */}
       <AnimatePresence>
         {accountErrors.length > 0 && (
@@ -328,10 +328,10 @@ function Shell() {
         )}
       </main>
 
-      {/* Mobile-Only Bottom Navigation (< 1024px) with PWA Home-Indicator Safe Area */}
+      {/* Mobile-Only Fixed Bottom Navigation (< 1024px) with Seamless iOS PWA Home-Indicator Fill */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden shrink-0 z-40 bg-[#302E2B] border-t border-white/[0.06] pb-[env(safe-area-inset-bottom)]"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#302E2B] border-t border-white/[0.06] pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgba(0,0,0,0.18)]"
       >
         <div className="max-w-lg mx-auto grid grid-cols-3 h-14">
           {navItems.map((item) => {

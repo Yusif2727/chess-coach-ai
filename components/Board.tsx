@@ -223,7 +223,11 @@ const Board = memo(function Board({
   return (
     <div
       className={`relative w-full aspect-square rounded-xl overflow-hidden shadow-lg shadow-black/45 touch-none select-none ${
-        feedback?.type === "wrong" ? "animate-board-shake" : ""
+        feedback?.type === "wrong"
+          ? "animate-board-shake"
+          : feedback?.type === "correct"
+            ? "animate-board-success"
+            : ""
       }`}
       style={{ touchAction: "none" }}
     >
