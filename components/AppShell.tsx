@@ -330,12 +330,12 @@ function Shell() {
       </main>
       </div>
 
-      {/* Mobile-Only Fixed Bottom Navigation (< 1024px) — Direct Root Child (No transform/overflow ancestors) */}
+      {/* Mobile-Only Fixed Bottom Navigation (< 1024px) — Compact py-2 + ONLY env(safe-area-inset-bottom) */}
       <nav
         aria-label="Mobile navigation"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#302E2B] border-t border-white/[0.06] pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgba(0,0,0,0.18)]"
       >
-        <div className="max-w-lg mx-auto grid grid-cols-3 h-14">
+        <div className="max-w-lg mx-auto grid grid-cols-3 py-2">
           {navItems.map((item) => {
             const active = tab === item.id;
             const Icon = item.Icon;
@@ -351,7 +351,7 @@ function Shell() {
                 {active && (
                   <motion.span
                     layoutId="bottom-nav-indicator"
-                    className="absolute top-0 inset-x-9 h-1 rounded-b-full bg-[#81B64C]"
+                    className="absolute -top-2 inset-x-9 h-[3px] rounded-b-full bg-[#81B64C]"
                     transition={{ type: "spring", stiffness: 380, damping: 30 }}
                   />
                 )}

@@ -1240,9 +1240,9 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
         <div className="hidden lg:block shrink-0 mb-3">{subTabBar}</div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-0 pt-2.5 lg:pt-0 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6 no-scrollbar">
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-0 pt-2.5 lg:pt-0 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 no-scrollbar">
           {subTab === "coach" && (
-            <div className="space-y-2.5 pb-4">
+            <div className="space-y-2.5 pb-24 lg:pb-4">
               {!coach ? (
                 <Card>
                   <div className="flex items-center gap-3 mb-2.5">
@@ -1354,7 +1354,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
           )}
 
           {subTab === "moves" && (
-            <div className="space-y-2.5 pb-4">
+            <div className="space-y-2.5 pb-24 lg:pb-4">
               <Card className="!p-2.5">
                 <EvalChart moves={moves} current={ply} onSelect={navigatePly} />
                 <div className="flex items-center justify-center gap-4 text-[11px] font-medium text-[#B2ADA6] mt-1.5">
@@ -1389,7 +1389,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
           )}
 
           {subTab === "summary" && (
-            <div className="space-y-2.5 pb-4">
+            <div className="space-y-2.5 pb-24 lg:pb-4">
               <div className="grid grid-cols-4 gap-1.5">
                 <Stat label={t.statAccuracy} value={<span className="text-[#A3D96C]">{analysis.accuracy}%</span>} />
                 <Stat label={t.statMistakes} value={<span className="text-[#FBBF24]">{mistakes}</span>} />

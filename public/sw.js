@@ -1,4 +1,4 @@
-const CACHE = "chess-coach-v5";
+const CACHE = "chess-coach-v6";
 const STATIC_ASSETS = ["/", "/manifest.json", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {

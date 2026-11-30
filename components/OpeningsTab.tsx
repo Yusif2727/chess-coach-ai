@@ -345,7 +345,7 @@ export default function OpeningsTab({
             </div>
 
             {/* Right / Mobile Scrollable List */}
-            <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-0 pt-2.5 lg:pt-0 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6 space-y-2.5 no-scrollbar">
+            <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-0 pt-2.5 lg:pt-0 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 space-y-2.5 no-scrollbar">
               <div className="lg:hidden">{colorCards}</div>
               {coachTipBox}
               <ul className="space-y-2">
@@ -386,7 +386,7 @@ export default function OpeningsTab({
           </div>
 
           {/* RIGHT (Desktop: Card List) / MOBILE: Either Clean Card Grid OR Focused Mobile Studio */}
-          <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-0 pt-3 lg:pt-0 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6 no-scrollbar">
+          <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-0 pt-3 lg:pt-0 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 no-scrollbar">
             {/* Mobile Focused Studio View */}
             {mobileDetailOpen && activeCatalogOpening ? (
               <div className="lg:hidden space-y-2.5">
