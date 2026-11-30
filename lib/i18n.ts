@@ -69,13 +69,52 @@ export function getThemeLabel(theme: TacticalTheme | undefined, lang: Lang, fall
 export const COPY = {
   en: {
     appName: "Chess Coach",
+    defaultCoachName: "AI Coach",
     tabs: { analyze: "Analyze", openings: "Openings", train: "Train" },
     soundOn: "Unmute sound",
     soundOff: "Mute sound",
     close: "Close",
     cancel: "Cancel",
     save: "Save",
+    reset: "Reset",
     refresh: "Refresh",
+    // Settings & Theme & Custom Coach
+    settingsTitle: "Settings",
+    settingsTooltip: "Settings",
+    guideTooltip: "Quick Guide",
+    themeLabel: "Appearance",
+    themeDark: "Dark",
+    themeLight: "Light",
+    languageLabel: "Language",
+    soundLabel: "Board Sounds",
+    soundEnabled: "On",
+    soundMuted: "Muted",
+    coachProfileTitle: "Coach Avatar & Name",
+    coachNamePlaceholder: "e.g. Coach Whiskers",
+    uploadPhoto: "Upload photo",
+    coachAvatarHint: "Pick any photo from your device — saved locally in your browser.",
+    // Quick Guide / Legend
+    guideTitle: "Quick Guide & Symbols",
+    guideEvalTitle: "Evaluation Score",
+    guideEvalDesc:
+      "Shows who is better in pawns: +1.5 means White is ahead by 1.5 pawns, -2.0 means Black is ahead by 2 pawns, 0.0 is equal, and +M / -M means forced checkmate.",
+    guideBadgesTitle: "Move Annotations",
+    guideBlunderDesc: "Major tactical or material loss (≥ 3.0 pawns).",
+    guideMistakeDesc: "Clear error that swings the position (1.5–2.9 pawns).",
+    guideInaccuracyDesc: "Slight slip that misses a sharper option (0.8–1.4 pawns).",
+    guideBestDesc: "Strong or best engine choice in the position.",
+    guideRushedTitle: "Rushed Move",
+    guideRushedDesc:
+      "Played in under 3 seconds while losing > 1.5 pawns (book moves and forced recaptures are excluded).",
+    guideWorkflowTitle: "Coach & Puzzles",
+    guideWorkflowDesc:
+      "AI Coach explains your top 3–5 critical moments and checks clock habits. Verified tactical turning points automatically turn into interactive Puzzles in Train — plus you can spar against 4 Stockfish bot levels.",
+    // Legend Openings
+    legendSectionTitle: "Classic / Legend Lines",
+    legendSectionSub: "Tap a World Champion's setup to step through the key moves",
+    legendMainIdea: "Main Idea",
+    legendMoveStep: (cur: number, total: number) => `Move ${cur}/${total}`,
+    bestPreviewBtn: (san: string) => `Best: ${san}`,
     // Account modal
     accountModalTitle: "Switch Chess Account",
     accountModalDesc:
@@ -270,13 +309,52 @@ export const COPY = {
   },
   az: {
     appName: "Şahmat Məşqçisi",
+    defaultCoachName: "AI Məşqçi",
     tabs: { analyze: "Analiz", openings: "Açılışlar", train: "Məşq" },
     soundOn: "Səsi aç",
     soundOff: "Səsi bağla",
     close: "Bağla",
     cancel: "Ləğv et",
     save: "Yadda saxla",
+    reset: "Sıfırla",
     refresh: "Yenilə",
+    // Settings & Theme & Custom Coach
+    settingsTitle: "Tənzimləmələr",
+    settingsTooltip: "Tənzimləmələr",
+    guideTooltip: "Qısa Bələdçi",
+    themeLabel: "Görünüş",
+    themeDark: "Tünd",
+    themeLight: "Açıq",
+    languageLabel: "Dil",
+    soundLabel: "Taxta Səsləri",
+    soundEnabled: "Açıq",
+    soundMuted: "Səssiz",
+    coachProfileTitle: "Məşqçi Şəkli və Adı",
+    coachNamePlaceholder: "məs. Məstan Məşqçi",
+    uploadPhoto: "Şəkil yüklə",
+    coachAvatarHint: "Cihazından istənilən şəkli seç — yalnız brauzerində saxlanılır.",
+    // Quick Guide / Legend
+    guideTitle: "Qısa Bələdçi və İşarələr",
+    guideEvalTitle: "Qiymətləndirmə Balı",
+    guideEvalDesc:
+      "Kimin üstün olduğunu piyada ilə göstərir: +1.5 Ağın 1.5 piyada üstün olduğunu, -2.0 Qaranın 2 piyada üstün olduğunu, 0.0 bərabərliyi, +M / -M isə məcburi matı bildirir.",
+    guideBadgesTitle: "Gediş İşarələri",
+    guideBlunderDesc: "Böyük taktiki və ya material itkisi (≥ 3.0 piyada).",
+    guideMistakeDesc: "Mövqeyi nəzərəçarpacaq pisləşdirən səhv (1.5–2.9 piyada).",
+    guideInaccuracyDesc: "Daha kəskin davamı qaçıran yüngül qeyri-dəqiqlik (0.8–1.4 piyada).",
+    guideBestDesc: "Mövqedə güclü və ya ən dəqiq mühərrik gedişi.",
+    guideRushedTitle: "Tələsik Gediş",
+    guideRushedDesc:
+      "3 saniyədən az düşünərək > 1.5 piyada itirilən gediş (nəzəriyyə və məcburi geri alışlar istisnadır).",
+    guideWorkflowTitle: "Məşqçi və Tapşırıqlar",
+    guideWorkflowDesc:
+      "AI Məşqçi oyundakı ən kritik 3–5 anı və vaxt intizamını izah edir. Yoxlanılmış taktiki səhvlər avtomatik Məşq tabında tapşırığa çevrilir — ayrıca 4 səviyyəli Stockfish botu ilə oynaya bilərsən.",
+    // Legend Openings
+    legendSectionTitle: "Əfsanəvi Açılışlar",
+    legendSectionSub: "Dünya çempionlarının klassik düzülüşlərini taxtada addım-addım öyrən",
+    legendMainIdea: "Əsas İdeya",
+    legendMoveStep: (cur: number, total: number) => `Gediş ${cur}/${total}`,
+    bestPreviewBtn: (san: string) => `Ən yaxşı: ${san}`,
     // Account modal
     accountModalTitle: "Şahmat Hesabını Dəyiş",
     accountModalDesc:

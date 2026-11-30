@@ -42,7 +42,8 @@ const EvalChart = memo(function EvalChart({ moves, current, onSelect }: Props) {
   return (
     <svg
       viewBox={`0 0 ${W} ${H}`}
-      className="w-full h-16 rounded-xl bg-[#262421] border border-white/[0.06] cursor-pointer shrink-0"
+      className="w-full h-16 rounded-xl border border-white/[0.06] cursor-pointer shrink-0"
+      style={{ backgroundColor: "var(--eval-svg-bg)" }}
       preserveAspectRatio="none"
       onClick={(e) => {
         const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
@@ -50,9 +51,15 @@ const EvalChart = memo(function EvalChart({ moves, current, onSelect }: Props) {
         onSelect(Math.max(0, Math.min(n - 1, Math.round(ratio * (n - 1)))));
       }}
     >
-      <rect x="0" y="0" width={W} height={H / 2} fill="#1E1C1A" />
-      <polygon points={area} fill="#EBECD0" opacity="0.88" />
-      <line x1="0" x2={W} y1={H / 2} y2={H / 2} stroke="rgba(255,255,255,0.16)" strokeWidth="0.6" />
+      <rect x="0" y="0" width={W} height={H / 2} fill="var(--eval-top-bg)" />
+      <polygon
+        points={area}
+        fill="var(--eval-poly-fill)"
+        stroke="var(--eval-poly-stroke)"
+        strokeWidth="0.6"
+        opacity="0.92"
+      />
+      <line x1="0" x2={W} y1={H / 2} y2={H / 2} stroke="var(--eval-midline)" strokeWidth="0.7" />
       {markers.map((mk) => (
         <circle key={mk.i} cx={mk.cx} cy={mk.cy} r={2.8} fill={mk.fill} />
       ))}

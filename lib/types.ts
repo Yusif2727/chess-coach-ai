@@ -1,5 +1,11 @@
 export type Lang = "en" | "az";
+export type Theme = "dark" | "light";
 export type Platform = "chesscom" | "lichess" | "bot";
+
+export interface CoachProfile {
+  name: string;
+  avatar: string | null; // compressed data URL
+}
 export type Color = "w" | "b";
 export type Outcome = "win" | "loss" | "draw";
 export type Phase = "opening" | "middlegame" | "endgame";

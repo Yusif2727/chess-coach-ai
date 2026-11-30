@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   Eye,
   Flame,
-  GraduationCap,
   Puzzle as PuzzleIcon,
   RotateCcw,
   Sparkles,
@@ -25,7 +24,7 @@ import type { Puzzle } from "@/lib/types";
 import Board, { type BoardFeedback } from "./Board";
 import PlayBotPanel from "./PlayBotPanel";
 import { useStore } from "./store";
-import { Badge, Button, Card, ColorDot, Skeleton, Spinner, renderFormattedInline } from "./ui";
+import { Badge, Button, Card, CoachAvatar, ColorDot, Skeleton, Spinner, renderFormattedInline } from "./ui";
 
 type TrainMode = "puzzles" | "bot";
 type Filter = "all" | "rushed" | "blunder" | "new";
@@ -219,8 +218,9 @@ function PuzzleView({
   index: number;
   total: number;
 }) {
-  const { lang } = useStore();
+  const { lang, coachProfile } = useStore();
   const t = COPY[lang];
+  const coachDisplayName = coachProfile.name.trim() || t.defaultCoachName;
 
   const [fen, setFen] = useState(puzzle.fen);
   const [state, setState] = useState<"playing" | "solved" | "revealed">("playing");
@@ -618,13 +618,11 @@ function PuzzleView({
 
             {/* Concise 1-2 Sentence Tactical Explanation */}
             <div className="rounded-2xl bg-[#302E2B] border border-white/[0.06] p-3.5 flex items-start gap-2.5">
-              <div className="h-9 w-9 rounded-xl bg-[#81B64C] border-b-2 border-[#5D8A33] text-white flex items-center justify-center shrink-0">
-                <GraduationCap className="w-5 h-5" />
-              </div>
-              <div className="flex-1 rounded-2xl rounded-tl-xs bg-[#3B3834] border border-white/[0.07] p-2.5 space-y-2">
+              <CoachAvatar avatar={coachProfile.avatar} name={coachDisplayName} size="md" online />
+              <div className="flex-1 min-w-0 rounded-2xl rounded-tl-xs bg-[#3B3834] border border-white/[0.07] p-2.5 space-y-2">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#A3D96C]">
-                    {t.tacticalIdea} · {themeTag}
+                    {coachProfile.name.trim() ? coachProfile.name.trim() : t.tacticalIdea} · {themeTag}
                   </span>
                   {puzzle.pvSan && puzzle.pvSan.length > 1 && (
                     <span className="text-[10px] font-mono-num font-bold text-[#9E9992] bg-[#262421] px-2 py-0.5 rounded-md">

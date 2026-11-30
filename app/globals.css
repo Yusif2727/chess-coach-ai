@@ -6,16 +6,40 @@
   --bg-surface: #302E2B;
   --bg-elevated: #3B3834;
   --accent-green: #81B64C;
+  --eval-svg-bg: #262421;
+  --eval-top-bg: #1E1C1A;
+  --eval-poly-fill: #EBECD0;
+  --eval-poly-stroke: transparent;
+  --eval-midline: rgba(255, 255, 255, 0.16);
+}
+
+html.light {
+  color-scheme: light;
+  --bg-base: #F4F1EA;
+  --bg-surface: #FFFFFF;
+  --bg-elevated: #EAE5DC;
+  --accent-green: #81B64C;
+  --eval-svg-bg: #D8D2C6;
+  --eval-top-bg: #E6E1D7;
+  --eval-poly-fill: #FFFFFF;
+  --eval-poly-stroke: rgba(31, 29, 26, 0.22);
+  --eval-midline: rgba(31, 29, 26, 0.22);
 }
 
 html,
 body {
-  background-color: #262421;
+  background-color: var(--bg-base);
   color: #F3F1EC;
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   overscroll-behavior-y: none;
   -webkit-tap-highlight-color: transparent;
   -webkit-font-smoothing: antialiased;
+}
+
+html.light,
+html.light body {
+  background-color: #F4F1EA;
+  color: #1F1D1A;
 }
 
 .font-mono-num {
@@ -31,8 +55,139 @@ body {
   scrollbar-width: none;
 }
 
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
 .pb-safe {
   padding-bottom: max(0.4rem, env(safe-area-inset-bottom));
+}
+
+/* ==========================================================================
+   Warm High-Contrast Light Mode Overrides (Dark Mode remains 100% untouched)
+   ========================================================================== */
+html.light [class~="bg-[#262421]"] {
+  background-color: #F4F1EA;
+}
+html.light [class~="bg-[#302E2B]"] {
+  background-color: #FFFFFF;
+}
+html.light [class~="bg-[#302E2B]/95"],
+html.light [class~="bg-[#302E2B]/90"] {
+  background-color: rgba(255, 255, 255, 0.94);
+}
+html.light [class~="bg-[#3B3834]"],
+html.light [class~="bg-[#383531]"],
+html.light [class~="bg-[#3D3A36]"] {
+  background-color: #EAE5DC;
+}
+html.light [class~="hover:bg-[#45423D]"]:hover,
+html.light [class~="hover:bg-[#47433F]"]:hover {
+  background-color: #DDD6CA;
+}
+html.light [class~="hover:bg-[#2C2A27]"]:hover {
+  background-color: #EAE5DC;
+}
+html.light [class~="bg-[#1E1C1A]"]:not(.eval-bar-track) {
+  background-color: #DDD7CC;
+}
+html.light .eval-bar-track {
+  background-color: #3B3834;
+  border-color: #CFC8BC;
+}
+html.light [class~="bg-white/[0.08]"] {
+  background-color: rgba(31, 29, 26, 0.07);
+}
+html.light [class~="bg-white/[0.05]"] {
+  background-color: rgba(31, 29, 26, 0.05);
+}
+html.light [class~="bg-white/[0.15]"] {
+  background-color: rgba(31, 29, 26, 0.2);
+}
+html.light [class~="hover:bg-white/[0.06]"]:hover,
+html.light [class~="hover:bg-white/[0.05]"]:hover,
+html.light [class~="hover:bg-white/[0.04]"]:hover,
+html.light [class~="hover:bg-white/[0.02]"]:hover {
+  background-color: rgba(31, 29, 26, 0.06);
+}
+
+/* Borders */
+html.light [class~="border-white/[0.05]"],
+html.light [class~="border-white/[0.06]"],
+html.light [class~="border-white/[0.07]"],
+html.light [class~="border-white/[0.08]"],
+html.light [class~="lg:border-white/[0.05]"] {
+  border-color: #E2DDD3;
+}
+html.light [class~="border-white/[0.1]"] {
+  border-color: #D5CFC3;
+}
+html.light [class~="hover:border-white/[0.14]"]:hover,
+html.light [class~="hover:border-white/[0.15]"]:hover {
+  border-color: #C2BAB0;
+}
+html.light [class~="border-[#22201E]"] {
+  border-color: #CFC8BC;
+}
+html.light [class~="ring-[#302E2B]"] {
+  --tw-ring-color: #FFFFFF;
+}
+
+/* Ink typography */
+html.light [class~="text-[#F3F1EC]"],
+html.light [class~="hover:text-[#F3F1EC]"]:hover {
+  color: #1F1D1A;
+}
+html.light [class~="text-[#D1CCC4]"],
+html.light [class~="hover:text-[#D1CCC4]"]:hover {
+  color: #3D3934;
+}
+html.light [class~="text-[#C4BFB8]"],
+html.light [class~="text-[#B2ADA6]"] {
+  color: #524D46;
+}
+html.light [class~="text-[#9E9992]"],
+html.light [class~="text-[#8F8A83]"],
+html.light [class~="text-[#858079]"] {
+  color: #6B655D;
+}
+html.light [class~="placeholder:text-[#858079]"]::placeholder,
+html.light [class~="placeholder:text-[#75706A]"]::placeholder {
+  color: #8A8379;
+}
+
+/* Accessible darker semantic accents in Light Mode */
+html.light [class~="text-[#A3D96C]"],
+html.light [class~="text-[#95C95F]"],
+html.light [class~="text-[#B5D692]"] {
+  color: #3D7019;
+}
+html.light [class~="text-[#FCD34D]"] {
+  color: #92400E;
+}
+html.light [class~="text-[#F7B731]"],
+html.light [class~="text-[#FBBF24]"],
+html.light [class~="text-[#F59E0B]"] {
+  color: #B45309;
+}
+html.light [class~="text-[#F58273]"],
+html.light [class~="text-[#F26D5B]"] {
+  color: #C53030;
+}
+html.light [class~="text-[#7CC7F5]"],
+html.light [class~="text-[#58B4EE]"] {
+  color: #0369A1;
+}
+
+html.light .skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(31, 29, 26, 0.05) 25%,
+    rgba(31, 29, 26, 0.11) 50%,
+    rgba(31, 29, 26, 0.05) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite linear;
 }
 
 /* Pieces fill ~88% of each square centered cleanly above z-0 edge coordinates */

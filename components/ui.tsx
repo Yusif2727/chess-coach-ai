@@ -1,6 +1,6 @@
 "use client";
 import { AnimatePresence, motion } from "framer-motion";
-import { X } from "lucide-react";
+import { GraduationCap, X } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Classification } from "@/lib/types";
 
@@ -248,6 +248,50 @@ export function ColorDot({ color, className = "" }: { color: "w" | "b"; classNam
         color === "w" ? "bg-[#F3F1EC] border border-black/30" : "bg-[#1A1917] border border-white/35"
       } ${className}`}
     />
+  );
+}
+
+export function CoachAvatar({
+  avatar,
+  name,
+  size = "md",
+  online = false,
+  className = "",
+}: {
+  avatar?: string | null;
+  name?: string;
+  size?: "sm" | "md" | "lg" | "xl";
+  online?: boolean;
+  className?: string;
+}) {
+  const sizes: Record<string, { box: string; icon: string }> = {
+    sm: { box: "h-8 w-8 rounded-xl", icon: "w-4 h-4" },
+    md: { box: "h-9 w-9 rounded-xl", icon: "w-5 h-5" },
+    lg: { box: "h-11 w-11 rounded-2xl", icon: "w-6 h-6" },
+    xl: { box: "h-14 w-14 rounded-2xl", icon: "w-7 h-7" },
+  };
+  const cfg = sizes[size];
+
+  return (
+    <div className={`relative shrink-0 ${className}`}>
+      {avatar ? (
+        <div
+          className={`${cfg.box} overflow-hidden border-2 border-[#81B64C]/75 bg-[#262421] shadow-xs flex items-center justify-center`}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={avatar} alt={name || "Coach"} className="w-full h-full object-cover" />
+        </div>
+      ) : (
+        <div
+          className={`${cfg.box} bg-[#81B64C] border-b-2 border-[#5D8A33] text-white flex items-center justify-center shadow-xs`}
+        >
+          <GraduationCap className={cfg.icon} />
+        </div>
+      )}
+      {online && (
+        <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-[#81B64C] ring-2 ring-[#302E2B]" />
+      )}
+    </div>
   );
 }
 

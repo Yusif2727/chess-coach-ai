@@ -14,7 +14,6 @@ import {
   Cpu,
   ExternalLink,
   Flame,
-  GraduationCap,
   History,
   Layers,
   ListTree,
@@ -59,6 +58,7 @@ import {
   BottomSheet,
   Button,
   Card,
+  CoachAvatar,
   ColorDot,
   Progress,
   Skeleton,
@@ -73,6 +73,7 @@ const STARTING_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal: () => void }) {
   const {
     lang,
+    coachProfile,
     usernames,
     switchAccount,
     refreshGames,
@@ -275,7 +276,7 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
             initial={{ opacity: 0, y: -12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -12 }}
-            className="fixed top-14 inset-x-3 z-50 mx-auto max-w-md rounded-2xl bg-[#81B64C] text-white px-4 py-3 text-xs font-bold shadow-xl flex items-center gap-2"
+            className="fixed top-[calc(3.5rem+env(safe-area-inset-top))] inset-x-3 z-50 mx-auto max-w-md rounded-2xl bg-[#81B64C] text-white px-4 py-3 text-xs font-bold shadow-xl flex items-center gap-2"
           >
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{toast}</span>
@@ -388,10 +389,17 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
 
             <div className="space-y-3">
               <div className="flex items-start gap-3">
-                <div className="h-11 w-11 rounded-2xl bg-[#81B64C] border-b-3 border-[#5D8A33] text-white flex items-center justify-center shrink-0 shadow-sm">
-                  <GraduationCap className="w-6 h-6" />
-                </div>
+                <CoachAvatar
+                  avatar={coachProfile.avatar}
+                  name={coachProfile.name.trim() || t.defaultCoachName}
+                  size="lg"
+                />
                 <div className="flex-1 rounded-2xl rounded-tl-xs bg-[#302E2B] border border-white/[0.07] p-3.5 shadow-sm">
+                  {coachProfile.name.trim() && (
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#A3D96C] mb-1">
+                      {coachProfile.name.trim()}
+                    </div>
+                  )}
                   <p className="text-xs font-bold text-[#F3F1EC] leading-snug">{t.onboardingHeadline}</p>
                   <p className="text-[11px] text-[#B2ADA6] mt-1">{t.onboardingSub}</p>
                   <div className="flex flex-wrap gap-1.5 mt-2.5">
@@ -495,8 +503,12 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
             </Card>
           ) : (
             <div className="w-full max-w-sm rounded-3xl bg-[#302E2B] border border-white/[0.06] p-5 text-center shadow-lg">
-              <div className="h-12 w-12 rounded-2xl bg-[#81B64C]/20 border border-[#81B64C]/35 text-[#81B64C] flex items-center justify-center mx-auto mb-3">
-                <GraduationCap className="w-6 h-6" />
+              <div className="flex justify-center mb-3">
+                <CoachAvatar
+                  avatar={coachProfile.avatar}
+                  name={coachProfile.name.trim() || t.defaultCoachName}
+                  size="lg"
+                />
               </div>
               <h2 className="text-base font-extrabold text-[#F3F1EC]">
                 {games.length > 0 ? t.lastGameReady : t.welcomeUser(usernames.chesscom || usernames.lichess)}
@@ -660,6 +672,8 @@ function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
 
 const CoachChatBox = memo(function CoachChatBox({
   lang,
+  coachName,
+  coachAvatar,
   gameId,
   ply,
   boardFen,
@@ -669,6 +683,8 @@ const CoachChatBox = memo(function CoachChatBox({
   activeBubbleText,
 }: {
   lang: Lang;
+  coachName: string;
+  coachAvatar: string | null;
   gameId: string;
   ply: number;
   boardFen: string;
@@ -821,11 +837,11 @@ const CoachChatBox = memo(function CoachChatBox({
   return (
     <div className="rounded-2xl bg-[#302E2B] border border-white/[0.06] p-3 space-y-2.5 shadow-sm">
       <div className="flex items-start gap-2.5">
-        <div className="relative h-9 w-9 rounded-xl bg-[#81B64C] border-b-2 border-[#5D8A33] text-white flex items-center justify-center shrink-0 shadow-xs">
-          <GraduationCap className="w-5 h-5" />
-          <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-[#A3D96C] ring-2 ring-[#302E2B]" />
-        </div>
-        <div className="flex-1 rounded-2xl rounded-tl-xs bg-[#3B3834] border border-white/[0.07] p-2.5 text-xs font-medium text-[#F3F1EC]">
+        <CoachAvatar avatar={coachAvatar} name={coachName} size="md" online />
+        <div className="flex-1 min-w-0 rounded-2xl rounded-tl-xs bg-[#3B3834] border border-white/[0.07] p-2.5 text-xs font-medium text-[#F3F1EC]">
+          <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#A3D96C] mb-1 truncate">
+            {coachName}
+          </div>
           {renderFormattedMessage(activeBubbleText)}
         </div>
       </div>
@@ -919,8 +935,9 @@ const CoachChatBox = memo(function CoachChatBox({
 });
 
 function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: CoachResponse }) {
-  const { lang } = useStore();
+  const { lang, coachProfile } = useStore();
   const t = COPY[lang];
+  const coachDisplayName = coachProfile.name.trim() || t.defaultCoachName;
   const { game, moves } = analysis;
   const playerElo = useMemo(() => getPlayerElo(game), [game]);
   const firstCriticalPly = analysis.critical[0]?.ply ?? -1;
@@ -1118,18 +1135,29 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
           </div>
         </div>
 
-        {/* Move Transport Bar */}
-        <div className="mt-1.5 lg:mt-3 flex items-center justify-between gap-2 bg-[#302E2B] border border-white/[0.06] rounded-xl px-2.5 py-1.5 shadow-xs">
-          <div className="min-w-0 flex-1 flex items-center gap-1.5 text-xs truncate">
-            <span className="font-mono-num font-bold text-[#F3F1EC] px-1.5 py-0.5 rounded-md bg-[#262421] text-[11px]">
-              {fmtEval(evalNow)}
-            </span>
-            {cur ? (
-              <div className="truncate flex items-center gap-1.5">
-                <span className="font-mono-num font-extrabold text-[#F3F1EC]">
-                  {moveLabel(cur.moveNumber, cur.color, cur.san)}
-                </span>
-                <AnnotationBadge classification={cur.classification} />
+        {/* Non-Clipping 2-Row Move Status & Transport Bar */}
+        <div className="mt-1.5 lg:mt-3 bg-[#302E2B] border border-white/[0.06] rounded-xl px-2.5 py-2 shadow-xs space-y-2">
+          {/* Row 1: Eval + Move SAN + Badge + Full Unclipped Best-Move Pill */}
+          <div className="flex items-center justify-between gap-2 min-h-[24px]">
+            <div className="min-w-0 flex items-center gap-1.5 text-xs flex-wrap">
+              <span className="font-mono-num font-bold text-[#F3F1EC] px-1.5 py-0.5 rounded-md bg-[#262421] text-[11px] shrink-0">
+                {fmtEval(evalNow)}
+              </span>
+              {cur ? (
+                <>
+                  <span className="font-mono-num font-extrabold text-[#F3F1EC] whitespace-nowrap">
+                    {moveLabel(cur.moveNumber, cur.color, cur.san)}
+                  </span>
+                  <AnnotationBadge classification={cur.classification} />
+                  {cur.rushed && <Flame className="w-3.5 h-3.5 text-[#F7B731] shrink-0 fill-current" />}
+                </>
+              ) : (
+                <span className="text-[#9E9992] text-xs font-medium">{t.startPosition}</span>
+              )}
+            </div>
+
+            {cur && (
+              <div className="shrink-0">
                 {cur.loss >= 80 && cur.bestSan ? (
                   <button
                     type="button"
@@ -1138,33 +1166,31 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                       playChessSound("move");
                     }}
                     title={lang === "en" ? "Preview best move on board" : "Ən yaxşı gedişi taxtada göstər"}
-                    className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-mono-num font-extrabold border transition-colors ${
+                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-mono-num font-extrabold border whitespace-nowrap transition-colors ${
                       previewBest
                         ? "bg-[#81B64C] text-white border-[#81B64C]"
                         : "bg-[#81B64C]/18 text-[#A3D96C] border-[#81B64C]/40 hover:bg-[#81B64C]/30"
                     }`}
                   >
-                    <span>→ {cur.bestSan}</span>
+                    <span>{t.bestPreviewBtn(cur.bestSan)}</span>
                   </button>
                 ) : (
-                  <span className={`text-[11px] font-bold ${CLASS_COLOR[cur.classification]}`}>
+                  <span className={`text-[11px] font-bold whitespace-nowrap ${CLASS_COLOR[cur.classification]}`}>
                     {classLabel(cur.classification, lang)}
                   </span>
                 )}
-                {cur.rushed && <Flame className="w-3.5 h-3.5 text-[#F7B731] shrink-0 fill-current" />}
               </div>
-            ) : (
-              <span className="text-[#9E9992] text-xs font-medium">{t.startPosition}</span>
             )}
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          {/* Row 2: Full-Width Thumb-Friendly Board Controls */}
+          <div className="grid grid-cols-[auto_1fr_1fr_1fr_1fr] gap-1.5">
             <button
               type="button"
               onClick={() => setFlipped((v) => !v)}
               aria-label={lang === "en" ? "Flip board (F)" : "Taxtanı çevir (F)"}
               title={lang === "en" ? "Flip board (F)" : "Taxtanı çevir (F)"}
-              className={`h-7 w-7 rounded-lg border-b-2 border-[#22201E] flex items-center justify-center transition-all active:translate-y-[1px] ${
+              className={`h-8 w-9 rounded-lg border-b-2 border-[#22201E] flex items-center justify-center transition-all active:translate-y-[1px] ${
                 flipped ? "bg-[#81B64C]/25 text-[#A3D96C]" : "bg-[#3B3834] hover:bg-[#45423D] text-[#B2ADA6]"
               }`}
             >
@@ -1174,7 +1200,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
               type="button"
               onClick={() => navigatePly(-1)}
               aria-label="Start"
-              className="h-7 w-7 rounded-lg bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#F3F1EC] flex items-center justify-center transition-all active:translate-y-[1px]"
+              className="h-8 rounded-lg bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#F3F1EC] flex items-center justify-center transition-all active:translate-y-[1px]"
             >
               <SkipBack className="w-3.5 h-3.5" />
             </button>
@@ -1182,7 +1208,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
               type="button"
               onClick={() => navigatePly(ply - 1)}
               aria-label="Previous"
-              className="h-7 w-8 rounded-lg bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#F3F1EC] flex items-center justify-center transition-all active:translate-y-[1px]"
+              className="h-8 rounded-lg bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#F3F1EC] flex items-center justify-center transition-all active:translate-y-[1px]"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -1191,7 +1217,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
               onClick={() => navigatePly(ply + 1)}
               disabled={!next}
               aria-label="Next"
-              className="h-7 w-8 rounded-lg bg-[#81B64C] hover:bg-[#8CC255] border-b-2 border-[#5D8A33] text-white disabled:opacity-35 flex items-center justify-center transition-all active:translate-y-[1px]"
+              className="h-8 rounded-lg bg-[#81B64C] hover:bg-[#8CC255] border-b-2 border-[#5D8A33] text-white disabled:opacity-35 flex items-center justify-center transition-all active:translate-y-[1px]"
             >
               <ChevronRight className="w-4 h-4 stroke-[2.5]" />
             </button>
@@ -1199,7 +1225,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
               type="button"
               onClick={() => navigatePly(moves.length - 1)}
               aria-label="End"
-              className="h-7 w-7 rounded-lg bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#F3F1EC] flex items-center justify-center transition-all active:translate-y-[1px]"
+              className="h-8 rounded-lg bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#F3F1EC] flex items-center justify-center transition-all active:translate-y-[1px]"
             >
               <SkipForward className="w-3.5 h-3.5" />
             </button>
@@ -1232,6 +1258,8 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
                 <>
                   <CoachChatBox
                     lang={lang}
+                    coachName={coachDisplayName}
+                    coachAvatar={coachProfile.avatar}
                     gameId={analysis.gameId}
                     ply={ply}
                     boardFen={boardFen}
@@ -1524,7 +1552,7 @@ const EvalBar = memo(function EvalBar({ cp, flip }: { cp: number; flip: boolean 
   const pct = 50 + 50 * (2 / (1 + Math.exp(-0.004 * cp)) - 1);
   return (
     <div
-      className={`w-2 rounded-full overflow-hidden bg-[#1E1C1A] border border-white/[0.08] flex shrink-0 ${
+      className={`eval-bar-track w-2 rounded-full overflow-hidden bg-[#1E1C1A] border border-white/[0.08] flex shrink-0 ${
         flip ? "flex-col" : "flex-col-reverse"
       }`}
     >

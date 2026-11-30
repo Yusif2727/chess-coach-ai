@@ -25,6 +25,8 @@ export function save<T>(key: string, value: T): void {
 
 export const KEYS = {
   lang: "cc.lang",
+  theme: "cc.theme",
+  coachProfile: "cc.coachProfile",
   usernames: "cc.usernames",
   analyses: "cc.analyses",
   puzzles: "cc.puzzles",

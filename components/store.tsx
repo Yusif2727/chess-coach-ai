@@ -4,7 +4,7 @@ import { validateAndEnrichPuzzle } from "@/lib/analyzer";
 import { clearGamesMemoryCache, fetchAllGames } from "@/lib/fetchGames";
 import { COPY, DEFAULT_LANG } from "@/lib/i18n";
 import { KEYS, load, save } from "@/lib/storage";
-import type { CoachResponse, GameAnalysis, GameSummary, Lang, Puzzle } from "@/lib/types";
+import type { CoachProfile, CoachResponse, GameAnalysis, GameSummary, Lang, Puzzle, Theme } from "@/lib/types";
 
 export interface Usernames {
   chesscom: string;
@@ -17,10 +17,33 @@ export interface StoredAnalysis {
   coachLang?: Lang;
 }
 
+const DEFAULT_COACH_PROFILE: CoachProfile = { name: "", avatar: null };
+
+function applyDocumentTheme(next: Theme) {
+  if (typeof document === "undefined") return;
+  const el = document.documentElement;
+  if (next === "light") {
+    el.classList.remove("dark");
+    el.classList.add("light");
+  } else {
+    el.classList.remove("light");
+    el.classList.add("dark");
+  }
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute("content", next === "light" ? "#FFFFFF" : "#262421");
+  }
+}
+
 interface Store {
   hydrated: boolean;
   lang: Lang;
   setLang: (l: Lang) => void;
+  theme: Theme;
+  setTheme: (t: Theme) => void;
+  coachProfile: CoachProfile;
+  setCoachProfile: (patch: Partial<CoachProfile>) => void;
+  resetCoachProfile: () => void;
   usernames: Usernames;
   setUsernames: (u: Usernames) => void;
   switchAccount: (u: Usernames) => Promise<GameSummary[]>;
@@ -49,6 +72,8 @@ const GAMES_STORAGE_TTL_MS = 5 * 60 * 1000;
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [lang, setLangState] = useState<Lang>(DEFAULT_LANG);
+  const [theme, setThemeState] = useState<Theme>("dark");
+  const [coachProfile, setCoachProfileState] = useState<CoachProfile>(DEFAULT_COACH_PROFILE);
   const [usernames, setUsernamesState] = useState<Usernames>({ chesscom: "", lichess: "" });
   const [games, setGamesState] = useState<GameSummary[]>([]);
   const [current, setCurrentState] = useState<StoredAnalysis | null>(null);
@@ -69,6 +94,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       document.documentElement.lang = validLang;
       document.title = validLang === "en" ? "Chess Coach AI" : "Şahmat Məşqçisi AI";
     }
+
+    const savedTheme = load<Theme>(KEYS.theme, "dark");
+    const validTheme: Theme = savedTheme === "light" ? "light" : "dark";
+    setThemeState(validTheme);
+    applyDocumentTheme(validTheme);
+
+    const savedCoach = load<CoachProfile>(KEYS.coachProfile, DEFAULT_COACH_PROFILE);
+    setCoachProfileState({
+      name: typeof savedCoach?.name === "string" ? savedCoach.name : "",
+      avatar: typeof savedCoach?.avatar === "string" ? savedCoach.avatar : null,
+    });
 
     const savedNames = load(KEYS.usernames, { chesscom: "", lichess: "" });
     const savedGames = load<GameSummary[]>(KEYS.games, []);
@@ -132,6 +168,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       document.documentElement.lang = next;
       document.title = next === "en" ? "Chess Coach AI" : "Şahmat Məşqçisi AI";
     }
+  }, []);
+
+  const setTheme = useCallback((next: Theme) => {
+    setThemeState(next);
+    save(KEYS.theme, next);
+    applyDocumentTheme(next);
+  }, []);
+
+  const setCoachProfile = useCallback((patch: Partial<CoachProfile>) => {
+    setCoachProfileState((prev) => {
+      const next: CoachProfile = {
+        name: patch.name !== undefined ? patch.name : prev.name,
+        avatar: patch.avatar !== undefined ? patch.avatar : prev.avatar,
+      };
+      save(KEYS.coachProfile, next);
+      return next;
+    });
+  }, []);
+
+  const resetCoachProfile = useCallback(() => {
+    setCoachProfileState(DEFAULT_COACH_PROFILE);
+    save(KEYS.coachProfile, DEFAULT_COACH_PROFILE);
   }, []);
 
   const setUsernames = useCallback((u: Usernames) => {
@@ -278,6 +336,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       hydrated,
       lang,
       setLang,
+      theme,
+      setTheme,
+      coachProfile,
+      setCoachProfile,
+      resetCoachProfile,
       usernames,
       setUsernames,
       switchAccount,
@@ -303,6 +366,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       hydrated,
       lang,
       setLang,
+      theme,
+      setTheme,
+      coachProfile,
+      setCoachProfile,
+      resetCoachProfile,
       usernames,
       setUsernames,
       switchAccount,
