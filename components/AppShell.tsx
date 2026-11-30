@@ -201,16 +201,17 @@ function Shell() {
   const coachDisplayName = coachProfile.name.trim() || t.defaultCoachName;
 
   return (
-    <div className="min-h-[100dvh] h-[100dvh] w-full max-w-lg md:max-w-3xl lg:max-w-6xl mx-auto overflow-hidden flex flex-col bg-[#262421] text-[#F3F1EC] lg:border-x lg:border-white/[0.05]">
-      {/* Global Account Error Toast */}
-      <AnimatePresence>
-        {accountErrors.length > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: -16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -16 }}
-            className="fixed top-[calc(3.5rem+env(safe-area-inset-top))] inset-x-3 z-50 mx-auto max-w-md rounded-2xl bg-[#E05A47] text-white px-4 py-3 text-xs font-bold shadow-2xl flex items-center justify-between gap-2"
-          >
+    <>
+      <div className="h-full w-full max-w-lg md:max-w-3xl lg:max-w-6xl mx-auto overflow-hidden flex flex-col bg-[#262421] text-[#F3F1EC] lg:border-x lg:border-white/[0.05]">
+        {/* Global Account Error Toast */}
+        <AnimatePresence>
+          {accountErrors.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: -16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -16 }}
+              className="fixed top-[calc(3.5rem+env(safe-area-inset-top))] inset-x-3 z-[60] mx-auto max-w-md rounded-2xl bg-[#E05A47] text-white px-4 py-3 text-xs font-bold shadow-2xl flex items-center justify-between gap-2"
+            >
             <div className="flex items-center gap-2 min-w-0">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span className="truncate">{accountErrors[0]}</span>
@@ -327,11 +328,12 @@ function Shell() {
           </div>
         )}
       </main>
+      </div>
 
-      {/* Mobile-Only Fixed Bottom Navigation (< 1024px) with Seamless iOS PWA Home-Indicator Fill */}
+      {/* Mobile-Only Fixed Bottom Navigation (< 1024px) — Direct Root Child (No transform/overflow ancestors) */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#302E2B] border-t border-white/[0.06] pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgba(0,0,0,0.18)]"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#302E2B] border-t border-white/[0.06] pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgba(0,0,0,0.18)]"
       >
         <div className="max-w-lg mx-auto grid grid-cols-3 h-14">
           {navItems.map((item) => {
@@ -639,7 +641,7 @@ function Shell() {
           </div>
         </form>
       </BottomSheet>
-    </div>
+    </>
   );
 }
 

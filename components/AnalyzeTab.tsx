@@ -276,7 +276,7 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
             initial={{ opacity: 0, y: -12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -12 }}
-            className="fixed top-[calc(3.5rem+env(safe-area-inset-top))] inset-x-3 z-50 mx-auto max-w-md rounded-2xl bg-[#81B64C] text-white px-4 py-3 text-xs font-bold shadow-xl flex items-center gap-2"
+            className="fixed top-[calc(3.5rem+env(safe-area-inset-top))] inset-x-3 z-[60] mx-auto max-w-md rounded-2xl bg-[#81B64C] text-white px-4 py-3 text-xs font-bold shadow-xl flex items-center gap-2"
           >
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{toast}</span>
@@ -380,7 +380,7 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
 
       {/* First-Time Account Setup (With Empathetic Coach Hook & 1-Click Demo Game) */}
       {!hasNames && !current && !progress && hydrated && (
-        <div className="flex-1 min-h-0 flex items-center justify-center p-4 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 overflow-y-auto">
+        <div className="flex-1 min-h-0 flex items-center justify-center px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6 overflow-y-auto">
           <div className="w-full max-w-sm lg:max-w-4xl lg:grid lg:grid-cols-[minmax(360px,420px)_1fr] lg:gap-8 lg:items-center space-y-3 lg:space-y-0">
             {/* Desktop Left Board Showcase */}
             <div className="hidden lg:block opacity-90 pointer-events-none">
@@ -491,7 +491,7 @@ export default function AnalyzeTab({ onOpenAccountModal }: { onOpenAccountModal:
 
       {/* Account Loading or Ready State */}
       {hasNames && !current && !progress && (
-        <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-5 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6">
+        <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-5 pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6">
           {loadingGames ? (
             <Card className="w-full max-w-sm space-y-3">
               <div className="flex items-center gap-2.5 text-sm font-bold text-[#F3F1EC]">
@@ -1240,7 +1240,7 @@ function AnalysisView({ analysis, coach }: { analysis: GameAnalysis; coach?: Coa
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
         <div className="hidden lg:block shrink-0 mb-3">{subTabBar}</div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-0 py-2.5 lg:py-0 pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-6 no-scrollbar">
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-0 pt-2.5 lg:pt-0 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6 no-scrollbar">
           {subTab === "coach" && (
             <div className="space-y-2.5 pb-4">
               {!coach ? (

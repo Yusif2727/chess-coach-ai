@@ -289,7 +289,7 @@ export default function OpeningsTab({
       {/* ================= MY GAMES CATEGORY ================= */}
       {category === "my_games" ? (
         !games.length ? (
-          <div className="flex-1 min-h-0 overflow-y-auto flex items-center justify-center p-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-6">
+          <div className="flex-1 min-h-0 overflow-y-auto flex items-center justify-center px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6">
             <Card
               title={t.openingAdvisorTitle}
               icon={<BookOpen className="w-5 h-5 text-[#58B4EE]" />}
@@ -345,7 +345,7 @@ export default function OpeningsTab({
             </div>
 
             {/* Right / Mobile Scrollable List */}
-            <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-0 py-2.5 lg:py-0 pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-6 space-y-2.5 no-scrollbar">
+            <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-0 pt-2.5 lg:pt-0 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6 space-y-2.5 no-scrollbar">
               <div className="lg:hidden">{colorCards}</div>
               {coachTipBox}
               <ul className="space-y-2">
@@ -386,7 +386,7 @@ export default function OpeningsTab({
           </div>
 
           {/* RIGHT (Desktop: Card List) / MOBILE: Either Clean Card Grid OR Focused Mobile Studio */}
-          <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-0 py-3 lg:py-0 pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-6 no-scrollbar">
+          <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-0 pt-3 lg:pt-0 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6 no-scrollbar">
             {/* Mobile Focused Studio View */}
             {mobileDetailOpen && activeCatalogOpening ? (
               <div className="lg:hidden space-y-2.5">

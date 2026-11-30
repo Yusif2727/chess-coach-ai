@@ -320,7 +320,7 @@ export default function TrainTab({ goAnalyze }: { goAnalyze: () => void }) {
       </div>
 
       {/* Main Scrollable Content Area with Generous iOS Fixed-Nav Clearance */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-6 py-3 pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-6 no-scrollbar">
+      <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-6 pt-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-6 no-scrollbar">
         {mode === "bot" ? (
           <PlayBotPanel goAnalyze={goAnalyze} />
         ) : source === "pack" && activePack ? (

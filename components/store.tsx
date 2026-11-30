@@ -42,7 +42,7 @@ function applyDocumentTheme(next: Theme) {
   }
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
-    meta.setAttribute("content", next === "light" ? "#FFFFFF" : "#262421");
+    meta.setAttribute("content", next === "light" ? "#FFFFFF" : "#302E2B");
   }
 }
 

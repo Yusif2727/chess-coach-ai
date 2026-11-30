@@ -28,7 +28,11 @@ html.light {
 
 html,
 body {
-  background-color: var(--bg-base);
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-surface);
   color: #F3F1EC;
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   overscroll-behavior-y: none;
@@ -38,8 +42,19 @@ body {
 
 html.light,
 html.light body {
-  background-color: #F4F1EA;
+  background-color: #FFFFFF;
   color: #1F1D1A;
+}
+
+@media (min-width: 1024px) {
+  html,
+  body {
+    background-color: #262421;
+  }
+  html.light,
+  html.light body {
+    background-color: #F4F1EA;
+  }
 }
 
 .font-mono-num {

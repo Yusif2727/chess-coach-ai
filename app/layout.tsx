@@ -35,7 +35,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#262421",
+  themeColor: "#302E2B",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -47,13 +47,15 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning className={`dark ${inter.variable} ${jetbrainsMono.variable}`}>
       <head>
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <script
           dangerouslySetInnerHTML={{
             __html: `try{var t=JSON.parse(localStorage.getItem("cc.theme")||'"dark"');if(t==="light"){document.documentElement.classList.remove("dark");document.documentElement.classList.add("light");var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content","#FFFFFF");}}catch(e){}`,
           }}
         />
       </head>
-      <body className="bg-[#262421] text-[#F3F1EC] antialiased min-h-[100dvh] h-[100dvh] overflow-hidden">{children}</body>
+      <body className="h-full w-full text-[#F3F1EC] antialiased overflow-hidden">{children}</body>
     </html>
   );
 }
