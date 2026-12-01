@@ -10,6 +10,7 @@ import type {
   GameAnalysis,
   GameSummary,
   Lang,
+  LearnLevel,
   OpeningMastery,
   Puzzle,
   PuzzleProgress,
@@ -55,6 +56,8 @@ interface Store {
   coachProfile: CoachProfile;
   setCoachProfile: (patch: Partial<CoachProfile>) => void;
   resetCoachProfile: () => void;
+  learnLevel: LearnLevel | null;
+  setLearnLevel: (lvl: LearnLevel | null) => void;
   puzzleProgress: PuzzleProgress;
   recordPuzzleSolve: (packId?: string) => { xpGained: number; nextStreak: number };
   resetPuzzleStreak: () => void;
@@ -90,6 +93,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(DEFAULT_LANG);
   const [theme, setThemeState] = useState<Theme>("dark");
   const [coachProfile, setCoachProfileState] = useState<CoachProfile>(DEFAULT_COACH_PROFILE);
+  const [learnLevel, setLearnLevelState] = useState<LearnLevel | null>(null);
   const [puzzleProgress, setPuzzleProgress] = useState<PuzzleProgress>(DEFAULT_PUZZLE_PROGRESS);
   const [openingMastery, setOpeningMastery] = useState<OpeningMastery>({});
   const [usernames, setUsernamesState] = useState<Usernames>({ chesscom: "", lichess: "" });
@@ -123,6 +127,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       name: typeof savedCoach?.name === "string" ? savedCoach.name : "",
       avatar: typeof savedCoach?.avatar === "string" ? savedCoach.avatar : null,
     });
+
+    const savedLevel = load<LearnLevel | null>(KEYS.learnLevel, null);
+    if (savedLevel === "beginner" || savedLevel === "intermediate" || savedLevel === "advanced") {
+      setLearnLevelState(savedLevel);
+    }
 
     const savedProg = load<PuzzleProgress>(KEYS.puzzleProgress, DEFAULT_PUZZLE_PROGRESS);
     setPuzzleProgress({
@@ -219,6 +228,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const resetCoachProfile = useCallback(() => {
     setCoachProfileState(DEFAULT_COACH_PROFILE);
     save(KEYS.coachProfile, DEFAULT_COACH_PROFILE);
+  }, []);
+
+  const setLearnLevel = useCallback((lvl: LearnLevel | null) => {
+    setLearnLevelState(lvl);
+    save(KEYS.learnLevel, lvl);
   }, []);
 
   const recordPuzzleSolve = useCallback((packId?: string) => {
@@ -424,6 +438,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       coachProfile,
       setCoachProfile,
       resetCoachProfile,
+      learnLevel,
+      setLearnLevel,
       puzzleProgress,
       recordPuzzleSolve,
       resetPuzzleStreak,
@@ -459,6 +475,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       coachProfile,
       setCoachProfile,
       resetCoachProfile,
+      learnLevel,
+      setLearnLevel,
       puzzleProgress,
       recordPuzzleSolve,
       resetPuzzleStreak,

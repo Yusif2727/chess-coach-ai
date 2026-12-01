@@ -32,7 +32,7 @@ body {
   width: 100%;
   margin: 0;
   padding: 0;
-  background-color: var(--bg-surface);
+  background-color: #262421;
   color: #F3F1EC;
   font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
   overscroll-behavior-y: none;
@@ -42,19 +42,8 @@ body {
 
 html.light,
 html.light body {
-  background-color: #FFFFFF;
+  background-color: #F4F1EA;
   color: #1F1D1A;
-}
-
-@media (min-width: 1024px) {
-  html,
-  body {
-    background-color: #262421;
-  }
-  html.light,
-  html.light body {
-    background-color: #F4F1EA;
-  }
 }
 
 .font-mono-num {
@@ -76,17 +65,6 @@ html.light body {
 
 .pb-safe {
   padding-bottom: max(0.4rem, env(safe-area-inset-bottom));
-}
-
-/* Mobile bottom nav: compact in Safari browser, exact flush spacing in iOS Standalone PWA */
-.mobile-bottom-nav {
-  padding-bottom: 0.5rem;
-}
-
-@media (display-mode: standalone) {
-  .mobile-bottom-nav {
-    padding-bottom: max(12px, calc(env(safe-area-inset-bottom) - 10px));
-  }
 }
 
 /* ==========================================================================

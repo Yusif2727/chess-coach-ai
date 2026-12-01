@@ -13,7 +13,9 @@ let cloudCooldownUntil = 0;
 export async function cloudEval(fen: string): Promise<PositionEval | null> {
   if (Date.now() < cloudCooldownUntil) return null;
   try {
-    const r = await fetch(`https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}`);
+    const r = await fetch(`https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}`, {
+      signal: AbortSignal.timeout(2500),
+    });
     if (r.status === 429) {
       cloudCooldownUntil = Date.now() + 60_000;
       return null;
@@ -34,6 +36,7 @@ export async function cloudEvalMultiPv(fen: string, multiPv = 3): Promise<PvLine
   try {
     const r = await fetch(
       `https://lichess.org/api/cloud-eval?fen=${encodeURIComponent(fen)}&multiPv=${multiPv}`,
+      { signal: AbortSignal.timeout(2500) },
     );
     if (r.status === 429) {
       cloudCooldownUntil = Date.now() + 60_000;
@@ -59,13 +62,14 @@ export async function cloudEvalMultiPv(fen: string, multiPv = 3): Promise<PvLine
 }
 
 /* ------------------------------------------------------------------ */
-/* Client-side Stockfish WASM (lazy Web Worker, loaded only on demand) */
+/* Client-side Stockfish WASM (strict singleton lazy Web Worker)       */
 /* ------------------------------------------------------------------ */
 
 type SingleJob = {
   kind: "single";
   fen: string;
   depth: number;
+  timeoutMs: number;
   resolve: (v: PositionEval) => void;
   reject: (e: Error) => void;
 };
@@ -75,6 +79,7 @@ type MultiJob = {
   fen: string;
   depth: number;
   multiPv: number;
+  timeoutMs: number;
   resolve: (v: PvLine[]) => void;
   reject: (e: Error) => void;
 };
@@ -83,6 +88,7 @@ type BotJob = {
   kind: "bot";
   fen: string;
   elo: BotElo;
+  timeoutMs: number;
   resolve: (uci: string | null) => void;
   reject: (e: Error) => void;
 };
@@ -109,11 +115,28 @@ class StockfishEngine {
     depth: number;
     lines: Map<number, PvLine & { exact: boolean }>;
     timer: ReturnType<typeof setTimeout>;
+    hardTimer: ReturnType<typeof setTimeout> | null;
+    settled: boolean;
   } | null = null;
   private onLine: ((line: string) => void) | null = null;
 
+  private terminateWorker() {
+    if (this.worker) {
+      try {
+        this.worker.terminate();
+      } catch {}
+      this.worker = null;
+    }
+    this.ready = null;
+    this.onLine = null;
+    this.busy = false;
+  }
+
   private init(): Promise<void> {
-    if (this.ready) return this.ready;
+    if (this.ready && this.worker) return this.ready;
+    // Prevent duplicate workers if re-initializing after a failure
+    if (this.worker) this.terminateWorker();
+
     this.ready = new Promise<void>((resolve, reject) => {
       try {
         this.worker = new Worker("/stockfish/stockfish.js");
@@ -121,16 +144,33 @@ class StockfishEngine {
         reject(e as Error);
         return;
       }
-      const t = setTimeout(() => reject(new Error("Stockfish failed to load")), 30_000);
+      const t = setTimeout(() => {
+        this.terminateWorker();
+        reject(new Error("Stockfish failed to load"));
+      }, 20_000);
+
       this.worker.onmessage = (e: MessageEvent) => {
         const line = typeof e.data === "string" ? e.data : String(e.data ?? "");
         if (this.onLine) this.onLine(line);
       };
-      this.worker.onerror = () => reject(new Error("Stockfish worker error"));
+      this.worker.onerror = () => {
+        clearTimeout(t);
+        const cur = this.current;
+        this.current = null;
+        this.terminateWorker();
+        if (cur && !cur.settled) {
+          cur.settled = true;
+          clearTimeout(cur.timer);
+          if (cur.hardTimer) clearTimeout(cur.hardTimer);
+          cur.job.reject(new Error("Stockfish worker error"));
+        }
+        reject(new Error("Stockfish worker error"));
+      };
+
       this.onLine = (line) => {
         if (line === "uciok") {
-          this.worker!.postMessage("setoption name Hash value 32");
-          this.worker!.postMessage("isready");
+          this.worker?.postMessage("setoption name Hash value 32");
+          this.worker?.postMessage("isready");
         } else if (line === "readyok") {
           clearTimeout(t);
           this.onLine = (l) => this.handleLine(l);
@@ -139,6 +179,7 @@ class StockfishEngine {
       };
       this.worker.postMessage("uci");
     });
+
     this.ready.catch(() => {
       this.ready = null;
     });
@@ -153,7 +194,6 @@ class StockfishEngine {
 
   private pickBeginnerMove(lines: PvLine[], fallbackBest: string | null): string | null {
     if (lines.length === 0) return fallbackBest;
-    // Filter out obvious mate-in-1 blunders when alternatives exist, then pick with human beginner randomness
     const pool = lines.slice(0, 4);
     const weights = [0.34, 0.28, 0.22, 0.16];
     let r = Math.random();
@@ -169,9 +209,62 @@ class StockfishEngine {
     return pool[0].uci || fallbackBest;
   }
 
+  private finalizeCurrent(best: string | null) {
+    const cur = this.current;
+    if (!cur || cur.settled) return;
+    cur.settled = true;
+    clearTimeout(cur.timer);
+    if (cur.hardTimer) clearTimeout(cur.hardTimer);
+
+    const whiteToMove = cur.job.fen.split(" ")[1] === "w";
+    const score = this.toWhiteScore(cur.score, whiteToMove);
+    const fallbackFromLines = cur.lines.get(1)?.uci ?? null;
+    const effectiveBest = best ?? fallbackFromLines;
+
+    if (cur.job.kind === "bot") {
+      this.worker?.postMessage("setoption name UCI_LimitStrength value false");
+      this.worker?.postMessage("setoption name Skill Level value 20");
+      this.worker?.postMessage("setoption name MultiPV value 1");
+      if (cur.job.elo === 800) {
+        const sorted = [...cur.lines.values()]
+          .sort((a, b) => a.multipv - b.multipv)
+          .map(({ exact: _exact, ...rest }) => rest);
+        cur.job.resolve(this.pickBeginnerMove(sorted, effectiveBest));
+      } else {
+        cur.job.resolve(effectiveBest);
+      }
+    } else if (cur.job.kind === "multi") {
+      this.worker?.postMessage("setoption name MultiPV value 1");
+      const list: PvLine[] = [...cur.lines.values()]
+        .sort((a, b) => a.multipv - b.multipv)
+        .map(({ exact: _exact, ...rest }) => rest);
+      if (list.length === 0 && effectiveBest) {
+        list.push({
+          multipv: 1,
+          score,
+          uci: effectiveBest,
+          pv: [effectiveBest],
+          depth: cur.depth,
+        });
+      }
+      cur.job.resolve(list);
+    } else {
+      cur.job.resolve({
+        score,
+        bestUci: effectiveBest ?? undefined,
+        depth: cur.depth,
+        source: "stockfish",
+      });
+    }
+
+    this.current = null;
+    this.busy = false;
+    this.pump();
+  }
+
   private handleLine(line: string) {
     const cur = this.current;
-    if (!cur) return;
+    if (!cur || cur.settled) return;
     if (line.startsWith("info") && line.includes(" score ")) {
       const isBound = line.includes(" upperbound") || line.includes(" lowerbound");
       const mpvMatch = /\bmultipv (\d+)/.exec(line);
@@ -219,51 +312,9 @@ class StockfishEngine {
         }
       }
     } else if (line.startsWith("bestmove")) {
-      clearTimeout(cur.timer);
       const bestRaw = line.split(" ")[1];
       const best = bestRaw && bestRaw !== "(none)" ? bestRaw : null;
-      const whiteToMove = cur.job.fen.split(" ")[1] === "w";
-      const score = this.toWhiteScore(cur.score, whiteToMove);
-
-      if (cur.job.kind === "bot") {
-        // Immediately restore full strength & MultiPV=1 for future analysis/puzzle jobs
-        this.worker?.postMessage("setoption name UCI_LimitStrength value false");
-        this.worker?.postMessage("setoption name Skill Level value 20");
-        this.worker?.postMessage("setoption name MultiPV value 1");
-        if (cur.job.elo === 800) {
-          const sorted = [...cur.lines.values()]
-            .sort((a, b) => a.multipv - b.multipv)
-            .map(({ exact: _exact, ...rest }) => rest);
-          cur.job.resolve(this.pickBeginnerMove(sorted, best));
-        } else {
-          cur.job.resolve(best);
-        }
-      } else if (cur.job.kind === "multi") {
-        this.worker?.postMessage("setoption name MultiPV value 1");
-        const list: PvLine[] = [...cur.lines.values()]
-          .sort((a, b) => a.multipv - b.multipv)
-          .map(({ exact: _exact, ...rest }) => rest);
-        if (list.length === 0 && best) {
-          list.push({
-            multipv: 1,
-            score,
-            uci: best,
-            pv: [best],
-            depth: cur.depth,
-          });
-        }
-        cur.job.resolve(list);
-      } else {
-        cur.job.resolve({
-          score,
-          bestUci: best ?? undefined,
-          depth: cur.depth,
-          source: "stockfish",
-        });
-      }
-      this.current = null;
-      this.busy = false;
-      this.pump();
+      this.finalizeCurrent(best);
     }
   }
 
@@ -272,16 +323,29 @@ class StockfishEngine {
     const job = this.queue.shift();
     if (!job) return;
     this.busy = true;
-    const timer = setTimeout(() => this.worker?.postMessage("stop"), 25_000);
-    this.current = {
+
+    // Explicitly send UCI stop before starting a fresh search so stale engine state never leaks
+    this.worker.postMessage("stop");
+
+    const curState = {
       job,
-      score: { cp: 0 },
+      score: { cp: 0 } as Score,
       scoreDepth: 0,
       scoreExact: false,
       depth: 0,
-      lines: new Map(),
-      timer,
+      lines: new Map<number, PvLine & { exact: boolean }>(),
+      timer: setTimeout(() => {
+        this.worker?.postMessage("stop");
+        // Hard safety release 350ms after stop in case mobile WASM drops bestmove
+        curState.hardTimer = setTimeout(() => {
+          this.finalizeCurrent(null);
+        }, 350);
+      }, job.timeoutMs),
+      hardTimer: null as ReturnType<typeof setTimeout> | null,
+      settled: false,
     };
+    this.current = curState;
+
     if (job.kind === "bot") {
       const cfg = BOT_CONFIG[job.elo];
       this.worker.postMessage("setoption name UCI_LimitStrength value true");
@@ -289,9 +353,12 @@ class StockfishEngine {
       this.worker.postMessage(`setoption name Skill Level value ${cfg.skill}`);
       this.worker.postMessage(`setoption name MultiPV value ${cfg.multiPv}`);
       this.worker.postMessage(`position fen ${job.fen}`);
-      this.worker.postMessage(cfg.depth ? `go depth ${cfg.depth} movetime ${cfg.movetime}` : `go movetime ${cfg.movetime}`);
+      this.worker.postMessage(
+        cfg.depth ? `go depth ${cfg.depth} movetime ${cfg.movetime}` : `go movetime ${cfg.movetime}`,
+      );
       return;
     }
+
     this.worker.postMessage("setoption name UCI_LimitStrength value false");
     this.worker.postMessage("setoption name Skill Level value 20");
     if (job.kind === "multi") {
@@ -303,18 +370,32 @@ class StockfishEngine {
     this.worker.postMessage(`go depth ${job.depth}`);
   }
 
-  async evaluate(fen: string, depth: number): Promise<PositionEval> {
+  /** Stops any active engine search immediately and clears pending queued searches. */
+  stopActive() {
+    if (this.worker) {
+      this.worker.postMessage("stop");
+    }
+    if (this.current && !this.current.settled) {
+      this.finalizeCurrent(null);
+    }
+    while (this.queue.length > 0) {
+      const pending = this.queue.shift();
+      pending?.reject(new Error("Cancelled"));
+    }
+  }
+
+  async evaluate(fen: string, depth: number, timeoutMs = 8_000): Promise<PositionEval> {
     await this.init();
     return new Promise<PositionEval>((resolve, reject) => {
-      this.queue.push({ kind: "single", fen, depth, resolve, reject });
+      this.queue.push({ kind: "single", fen, depth, timeoutMs, resolve, reject });
       this.pump();
     });
   }
 
-  async evaluateMultiPv(fen: string, depth: number, multiPv = 3): Promise<PvLine[]> {
+  async evaluateMultiPv(fen: string, depth: number, multiPv = 3, timeoutMs = 10_000): Promise<PvLine[]> {
     await this.init();
     return new Promise<PvLine[]>((resolve, reject) => {
-      this.queue.push({ kind: "multi", fen, depth, multiPv, resolve, reject });
+      this.queue.push({ kind: "multi", fen, depth, multiPv, timeoutMs, resolve, reject });
       this.pump();
     });
   }
@@ -322,12 +403,13 @@ class StockfishEngine {
   async getBotMove(fen: string, elo: BotElo): Promise<string | null> {
     await this.init();
     return new Promise<string | null>((resolve, reject) => {
-      this.queue.push({ kind: "bot", fen, elo, resolve, reject });
+      this.queue.push({ kind: "bot", fen, elo, timeoutMs: 3_000, resolve, reject });
       this.pump();
     });
   }
 
   newGame() {
+    this.worker?.postMessage("stop");
     this.worker?.postMessage("ucinewgame");
   }
 }
@@ -349,7 +431,7 @@ export function defaultDepth(): number {
 
 /**
  * Evaluates a position AFTER the player's move (opponent to move) at depth >= 12,
- * returning the score strictly from `playerColor`'s perspective.
+ * capped with a strict 3-second mobile safety timeout so interactive puzzles never freeze.
  */
 export async function evaluateAfterPlayerMove(
   fenAfterMove: string,
@@ -370,7 +452,7 @@ export async function evaluateAfterPlayerMove(
   const targetDepth = Math.max(12, depth);
   let ev = await cloudEval(fenAfterMove);
   if (!ev || ev.depth < targetDepth) {
-    ev = await getEngine().evaluate(fenAfterMove, targetDepth);
+    ev = await getEngine().evaluate(fenAfterMove, targetDepth, 3_000);
   }
 
   const sign = playerColor === "w" ? 1 : -1;

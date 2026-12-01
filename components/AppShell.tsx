@@ -2,7 +2,8 @@
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertCircle,
-  BookOpen,
+  ArrowLeft,
+  ArrowRight,
   ChevronDown,
   Crown,
   Flame,
@@ -13,41 +14,46 @@ import {
   Settings,
   Sparkles,
   Sun,
+  Swords,
   Upload,
   UserCheck,
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ComponentType } from "react";
 import { classLabel } from "@/lib/format";
 import { COPY } from "@/lib/i18n";
 import { isSoundMuted, playChessSound, setSoundMuted } from "@/lib/sound";
-import AnalyzeTab from "./AnalyzeTab";
 import { StoreProvider, useStore } from "./store";
 import { AnnotationBadge, Badge, BottomSheet, Button, CoachAvatar, Skeleton, Spinner } from "./ui";
 
-function TabSkeleton() {
+function ModeSkeleton() {
   return (
-    <div className="flex-1 min-h-0 p-4 space-y-3 max-w-2xl mx-auto w-full">
-      <Skeleton className="h-14 w-full rounded-2xl" />
-      <Skeleton className="h-64 w-full max-w-[360px] mx-auto rounded-2xl" />
+    <div className="flex-1 min-h-0 p-6 space-y-4 max-w-2xl mx-auto w-full">
+      <Skeleton className="h-12 w-full rounded-2xl" />
+      <Skeleton className="h-72 w-full max-w-[360px] mx-auto rounded-2xl" />
       <Skeleton className="h-12 w-full rounded-2xl" />
     </div>
   );
 }
 
-const OpeningsTab = dynamic(() => import("./OpeningsTab"), {
+const AnalyzeTab = dynamic(() => import("./AnalyzeTab"), {
   ssr: false,
-  loading: () => <TabSkeleton />,
+  loading: () => <ModeSkeleton />,
+});
+const LearnTab = dynamic(() => import("./LearnTab"), {
+  ssr: false,
+  loading: () => <ModeSkeleton />,
 });
 const TrainTab = dynamic(() => import("./TrainTab"), {
   ssr: false,
-  loading: () => <TabSkeleton />,
+  loading: () => <ModeSkeleton />,
 });
 
-type Tab = "analyze" | "openings" | "train";
+type View = "home" | "analyze" | "learn" | "train";
 
 /** Center-crops and compresses any uploaded image to a crisp 160x160 JPEG data URL (~8–12 KB). */
 function compressAvatarFile(file: File): Promise<string> {
@@ -80,10 +86,10 @@ function compressAvatarFile(file: File): Promise<string> {
 }
 
 function Shell() {
-  const [tab, setTab] = useState<Tab>("analyze");
-  const [visitedTabs, setVisitedTabs] = useState<Record<Tab, boolean>>({
-    analyze: true,
-    openings: false,
+  const [view, setView] = useState<View>("home");
+  const [visited, setVisited] = useState<Record<Exclude<View, "home">, boolean>>({
+    analyze: false,
+    learn: false,
     train: false,
   });
   const [accountModalOpen, setAccountModalOpen] = useState(false);
@@ -100,6 +106,7 @@ function Shell() {
     coachProfile,
     setCoachProfile,
     resetCoachProfile,
+    puzzleProgress,
     puzzles,
     usernames,
     switchAccount,
@@ -134,12 +141,17 @@ function Shell() {
     return () => clearTimeout(timer);
   }, [accountErrors, clearAccountErrors]);
 
-  const selectTab = useCallback((next: Tab) => {
-    setTab(next);
-    setVisitedTabs((prev) => (prev[next] ? prev : { ...prev, [next]: true }));
+  const openView = useCallback((next: View) => {
+    setView(next);
+    if (next !== "home") {
+      setVisited((prev) => (prev[next] ? prev : { ...prev, [next]: true }));
+    }
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+    }
   }, []);
 
-  const goAnalyze = useCallback(() => selectTab("analyze"), [selectTab]);
+  const goAnalyze = useCallback(() => openView("analyze"), [openView]);
 
   const openAccountModal = useCallback(() => {
     setCc(usernames.chesscom);
@@ -153,19 +165,19 @@ function Shell() {
       ? `${usernames.chesscom} · ${usernames.lichess}`
       : usernames.chesscom || usernames.lichess || "";
 
-  const navItems: {
-    id: Tab;
+  const modeNav: {
+    id: Exclude<View, "home">;
     label: string;
     Icon: ComponentType<{ className?: string }>;
     activeColor: string;
     badge?: number;
   }[] = [
     { id: "analyze", label: t.tabs.analyze, Icon: Sparkles, activeColor: "text-[#81B64C]" },
-    { id: "openings", label: t.tabs.openings, Icon: BookOpen, activeColor: "text-[#58B4EE]" },
+    { id: "learn", label: t.tabs.learn, Icon: GraduationCap, activeColor: "text-[#58B4EE]" },
     {
       id: "train",
       label: t.tabs.train,
-      Icon: Flame,
+      Icon: Swords,
       activeColor: "text-[#F7B731]",
       badge: pendingCount > 0 ? pendingCount : undefined,
     },
@@ -212,163 +224,284 @@ function Shell() {
               exit={{ opacity: 0, y: -16 }}
               className="fixed top-[calc(3.5rem+env(safe-area-inset-top))] inset-x-3 z-[60] mx-auto max-w-md rounded-2xl bg-[#E05A47] text-white px-4 py-3 text-xs font-bold shadow-2xl flex items-center justify-between gap-2"
             >
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span className="truncate">{accountErrors[0]}</span>
+              </div>
+              <button
+                type="button"
+                onClick={clearAccountErrors}
+                aria-label={t.close}
+                className="h-6 w-6 rounded-lg bg-black/20 flex items-center justify-center shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Minimal Sticky Top Header (No Bottom Nav Bar!) */}
+        <header className="sticky top-0 shrink-0 z-30 bg-[#302E2B]/95 backdrop-blur-xs border-b border-white/[0.06] pt-[env(safe-area-inset-top)]">
+          <div className="h-13 lg:h-14 px-3.5 lg:px-6 flex items-center justify-between gap-2">
+            {/* Left: Clickable Logo (+ subtle ← Home button when inside a mode) */}
             <div className="flex items-center gap-2 min-w-0">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span className="truncate">{accountErrors[0]}</span>
-            </div>
-            <button
-              type="button"
-              onClick={clearAccountErrors}
-              aria-label={t.close}
-              className="h-6 w-6 rounded-lg bg-black/20 flex items-center justify-center shrink-0"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Sticky Top Header with PWA Status-Bar Safe Area Padding */}
-      <header className="sticky top-0 shrink-0 z-30 bg-[#302E2B]/95 backdrop-blur-xs border-b border-white/[0.06] pt-[env(safe-area-inset-top)]">
-        <div className="h-12 lg:h-14 px-3 lg:px-6 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="h-7 w-7 lg:h-8 lg:w-8 rounded-xl bg-[#81B64C] border-b-2 border-[#5D8A33] text-white flex items-center justify-center shrink-0 shadow-xs">
-              <Crown className="w-4 h-4" />
-            </span>
-            <h1 className="text-sm lg:text-base font-extrabold tracking-tight text-[#F3F1EC] truncate">
-              {t.appName}
-            </h1>
-          </div>
-
-          {/* Dedicated Desktop Top Navigation Bar (>= 1024px) */}
-          <nav
-            aria-label="Desktop navigation"
-            className="hidden lg:flex items-center gap-1 bg-[#262421] p-1 rounded-xl border border-white/[0.06]"
-          >
-            {navItems.map((item) => {
-              const active = tab === item.id;
-              const Icon = item.Icon;
-              return (
+              {view !== "home" && (
                 <button
-                  key={item.id}
                   type="button"
-                  onClick={() => selectTab(item.id)}
-                  className={`relative h-8 px-4 rounded-lg text-xs font-bold flex items-center gap-2 transition-colors ${
-                    active
-                      ? "bg-[#3B3834] text-[#F3F1EC] border-b-2 border-[#22201E] shadow-xs"
-                      : "text-[#9E9992] hover:text-[#F3F1EC] hover:bg-white/[0.04]"
+                  onClick={() => openView("home")}
+                  aria-label={t.backHome}
+                  className="h-8 px-2.5 rounded-xl bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-xs font-bold text-[#F3F1EC] flex items-center gap-1 shrink-0 transition-all active:translate-y-[1px]"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>{t.backHome}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => openView("home")}
+                className="flex items-center gap-2 min-w-0 text-left group"
+              >
+                <span className="h-8 w-8 rounded-xl bg-[#81B64C] border-b-2 border-[#5D8A33] text-white flex items-center justify-center shrink-0 shadow-xs group-active:scale-95 transition-transform">
+                  <Crown className="w-4 h-4" />
+                </span>
+                <span
+                  className={`text-sm lg:text-base font-extrabold tracking-tight text-[#F3F1EC] truncate ${
+                    view !== "home" ? "hidden sm:inline" : "inline"
                   }`}
                 >
-                  <Icon className={`w-3.5 h-3.5 ${active ? item.activeColor : ""}`} />
-                  <span>{item.label}</span>
-                  {item.badge !== undefined && (
-                    <span className="min-w-4 h-4 rounded-full bg-[#F7B731] text-[#262421] text-[10px] font-extrabold font-mono-num flex items-center justify-center px-1">
-                      {item.badge > 99 ? "99+" : item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Clean Minimal Right Controls: ? Guide + ⚙️ Settings + Account */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setGuideOpen(true)}
-              aria-label={t.guideTooltip}
-              title={t.guideTooltip}
-              className="h-8 w-8 rounded-xl bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#B2ADA6] hover:text-[#F3F1EC] flex items-center justify-center transition-all active:translate-y-[1px]"
-            >
-              <HelpCircle className="w-4 h-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              aria-label={t.settingsTooltip}
-              title={t.settingsTooltip}
-              className="h-8 w-8 rounded-xl bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#B2ADA6] hover:text-[#F3F1EC] flex items-center justify-center transition-all active:translate-y-[1px]"
-            >
-              <Settings className="w-4 h-4" />
-            </button>
-
-            {hasNames && (
-              <button
-                type="button"
-                onClick={openAccountModal}
-                className="h-8 rounded-xl px-2.5 text-xs font-bold flex items-center gap-1.5 bg-[#3B3834] border-b-2 border-[#22201E] text-[#F3F1EC] hover:bg-[#45423D] transition-all active:translate-y-[1px]"
-              >
-                {loadingGames ? (
-                  <Spinner className="text-[#81B64C]" />
-                ) : (
-                  <UserCheck className="w-3.5 h-3.5 text-[#81B64C]" />
-                )}
-                <span className="max-w-[92px] sm:max-w-[130px] lg:max-w-[170px] truncate">{activeAccountLabel}</span>
-                <ChevronDown className="w-3 h-3 opacity-70" />
+                  {t.appName}
+                </span>
               </button>
-            )}
-          </div>
-        </div>
-      </header>
+            </div>
 
-      {/* Main Content Area: Persistent visited tabs toggled via CSS for 0ms instant switching */}
-      <main className="flex-1 min-h-0 lg:overflow-hidden relative flex flex-col">
-        <div className={`flex-1 min-h-0 flex-col lg:overflow-hidden ${tab === "analyze" ? "flex" : "hidden"}`}>
-          <AnalyzeTab onOpenAccountModal={openAccountModal} />
-        </div>
-        {visitedTabs.openings && (
-          <div className={`flex-1 min-h-0 flex-col lg:overflow-hidden ${tab === "openings" ? "flex" : "hidden"}`}>
-            <OpeningsTab goAnalyze={goAnalyze} onOpenAccountModal={openAccountModal} />
-          </div>
-        )}
-        {visitedTabs.train && (
-          <div className={`flex-1 min-h-0 flex-col lg:overflow-hidden ${tab === "train" ? "flex" : "hidden"}`}>
-            <TrainTab goAnalyze={goAnalyze} />
-          </div>
-        )}
-      </main>
-      </div>
-
-      {/* Mobile-Only Fixed Bottom Navigation (< 1024px) — Compact Safari pb-2; exact tight standalone inset */}
-      <nav
-        aria-label="Mobile navigation"
-        className="mobile-bottom-nav lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#302E2B] border-t border-white/[0.06] shadow-[0_-4px_20px_rgba(0,0,0,0.18)]"
-      >
-        <div className="max-w-lg mx-auto grid grid-cols-3 pt-2">
-          {navItems.map((item) => {
-            const active = tab === item.id;
-            const Icon = item.Icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => selectTab(item.id)}
-                className={`relative flex flex-col items-center justify-center transition-all active:scale-95 ${
-                  active ? "text-[#F3F1EC]" : "text-[#9E9992] hover:text-[#D1CCC4]"
-                }`}
+            {/* Subtle Desktop Mode Switcher when inside a mode (>= 1024px) */}
+            {view !== "home" && (
+              <nav
+                aria-label="Desktop mode switcher"
+                className="hidden lg:flex items-center gap-1 bg-[#262421] p-1 rounded-xl border border-white/[0.06]"
               >
-                {active && (
-                  <motion.span
-                    layoutId="bottom-nav-indicator"
-                    className="absolute -top-2 inset-x-9 h-[3px] rounded-b-full bg-[#81B64C]"
-                    transition={{ type: "spring", stiffness: 380, damping: 30 }}
-                  />
-                )}
-                <div className="relative">
-                  <Icon className={`w-4 h-4 ${active ? item.activeColor : ""}`} />
-                  {item.badge !== undefined && (
-                    <span className="absolute -top-1.5 -right-3 min-w-4 h-4 rounded-full bg-[#F7B731] text-[#262421] text-[10px] font-extrabold font-mono-num flex items-center justify-center px-1 shadow-xs">
-                      {item.badge > 99 ? "99+" : item.badge}
-                    </span>
+                {modeNav.map((item) => {
+                  const active = view === item.id;
+                  const Icon = item.Icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => openView(item.id)}
+                      className={`relative h-8 px-4 rounded-lg text-xs font-bold flex items-center gap-2 transition-colors ${
+                        active
+                          ? "bg-[#3B3834] text-[#F3F1EC] border-b-2 border-[#22201E] shadow-xs"
+                          : "text-[#9E9992] hover:text-[#F3F1EC] hover:bg-white/[0.04]"
+                      }`}
+                    >
+                      <Icon className={`w-3.5 h-3.5 ${active ? item.activeColor : ""}`} />
+                      <span>{item.label}</span>
+                      {item.badge !== undefined && (
+                        <span className="min-w-4 h-4 rounded-full bg-[#F7B731] text-[#262421] text-[10px] font-extrabold font-mono-num flex items-center justify-center px-1">
+                          {item.badge > 99 ? "99+" : item.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+            )}
+
+            {/* Right: ? Quick Guide + ⚙️ Settings + Optional Account Pill */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setGuideOpen(true)}
+                aria-label={t.guideTooltip}
+                title={t.guideTooltip}
+                className="h-8 w-8 rounded-xl bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#B2ADA6] hover:text-[#F3F1EC] flex items-center justify-center transition-all active:translate-y-[1px]"
+              >
+                <HelpCircle className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                aria-label={t.settingsTooltip}
+                title={t.settingsTooltip}
+                className="h-8 w-8 rounded-xl bg-[#3B3834] hover:bg-[#45423D] border-b-2 border-[#22201E] text-[#B2ADA6] hover:text-[#F3F1EC] flex items-center justify-center transition-all active:translate-y-[1px]"
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+
+              {hasNames && (
+                <button
+                  type="button"
+                  onClick={openAccountModal}
+                  className="h-8 rounded-xl px-2.5 text-xs font-bold flex items-center gap-1.5 bg-[#3B3834] border-b-2 border-[#22201E] text-[#F3F1EC] hover:bg-[#45423D] transition-all active:translate-y-[1px]"
+                >
+                  {loadingGames ? (
+                    <Spinner className="text-[#81B64C]" />
+                  ) : (
+                    <UserCheck className="w-3.5 h-3.5 text-[#81B64C]" />
+                  )}
+                  <span className="max-w-[84px] sm:max-w-[130px] lg:max-w-[170px] truncate">{activeAccountLabel}</span>
+                  <ChevronDown className="w-3 h-3 opacity-70" />
+                </button>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {/* Main Content Area: Spacious 3-Card Home Hub OR Focused Mode */}
+        <main className="flex-1 min-h-0 lg:overflow-hidden relative flex flex-col">
+          {/* HOME HUB */}
+          <div
+            className={`flex-1 min-h-0 lg:overflow-y-auto no-scrollbar ${
+              view === "home" ? "flex flex-col" : "hidden"
+            }`}
+          >
+            <div className="flex-1 flex flex-col justify-center px-4 sm:px-6 py-8 lg:py-12 max-w-4xl mx-auto w-full space-y-7 pb-[max(2.5rem,env(safe-area-inset-bottom))]">
+              {/* Top Greeting + Daily Streak Badge */}
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                <div className="flex items-center gap-3.5">
+                  <CoachAvatar avatar={coachProfile.avatar} name={coachDisplayName} size="lg" online />
+                  <div className="space-y-0.5">
+                    <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#F3F1EC]">
+                      {t.homeGreeting}
+                    </h1>
+                    <p className="text-xs sm:text-sm text-[#B2ADA6]">{t.homeSub}</p>
+                  </div>
+                </div>
+
+                {/* Subtle Daily Streak & XP Pill */}
+                <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+                  <div
+                    className={`h-9 rounded-xl px-3 border text-xs font-extrabold font-mono-num flex items-center gap-1.5 ${
+                      puzzleProgress.streak > 0
+                        ? "bg-[#F7B731]/18 border-[#F7B731]/35 text-[#FCD34D]"
+                        : "bg-[#302E2B] border-white/[0.07] text-[#B2ADA6]"
+                    }`}
+                  >
+                    <Flame
+                      className={`w-4 h-4 ${
+                        puzzleProgress.streak > 0 ? "text-[#F7B731] fill-current" : "text-[#858079]"
+                      }`}
+                    />
+                    <span>{t.streakLabel(puzzleProgress.streak)}</span>
+                  </div>
+                  {puzzleProgress.xp > 0 && (
+                    <div className="h-9 rounded-xl px-3 bg-[#302E2B] border border-white/[0.07] text-xs font-extrabold font-mono-num flex items-center gap-1 text-[#A3D96C]">
+                      <Zap className="w-3.5 h-3.5 text-[#81B64C] fill-current" />
+                      <span>{puzzleProgress.xp} XP</span>
+                    </div>
                   )}
                 </div>
-                <span className="text-[11px] font-bold mt-1 leading-none">{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+              </div>
+
+              {/* 3 Spacious, High-Contrast Mode Cards */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                {/* Card 1: Analyze Game */}
+                <button
+                  type="button"
+                  onClick={() => openView("analyze")}
+                  className="group text-left rounded-3xl bg-[#302E2B] border border-white/[0.07] hover:border-[#81B64C]/70 p-6 shadow-sm transition-all active:scale-[0.99] flex flex-col justify-between gap-5"
+                >
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="h-12 w-12 rounded-2xl bg-[#81B64C]/18 border border-[#81B64C]/35 text-[#81B64C] flex items-center justify-center">
+                        <Sparkles className="w-6 h-6" />
+                      </span>
+                      <Badge tone="green">{t.homeAnalyzeBadge}</Badge>
+                    </div>
+                    <div className="space-y-1.5">
+                      <h2 className="text-lg font-extrabold text-[#F3F1EC] tracking-tight">
+                        {t.homeAnalyzeTitle}
+                      </h2>
+                      <p className="text-xs sm:text-[13px] text-[#B2ADA6] leading-relaxed">
+                        {t.homeAnalyzeDesc}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between pt-3 border-t border-white/[0.06] text-xs font-bold text-[#A3D96C]">
+                    <span>{t.tabs.analyze}</span>
+                    <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                  </div>
+                </button>
+
+                {/* Card 2: Learn */}
+                <button
+                  type="button"
+                  onClick={() => openView("learn")}
+                  className="group text-left rounded-3xl bg-[#302E2B] border border-white/[0.07] hover:border-[#58B4EE]/70 p-6 shadow-sm transition-all active:scale-[0.99] flex flex-col justify-between gap-5"
+                >
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="h-12 w-12 rounded-2xl bg-[#58B4EE]/18 border border-[#58B4EE]/35 text-[#58B4EE] flex items-center justify-center">
+                        <GraduationCap className="w-6 h-6" />
+                      </span>
+                      <Badge tone="sky">{t.homeLearnBadge}</Badge>
+                    </div>
+                    <div className="space-y-1.5">
+                      <h2 className="text-lg font-extrabold text-[#F3F1EC] tracking-tight">
+                        {t.homeLearnTitle}
+                      </h2>
+                      <p className="text-xs sm:text-[13px] text-[#B2ADA6] leading-relaxed">
+                        {t.homeLearnDesc}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between pt-3 border-t border-white/[0.06] text-xs font-bold text-[#7CC7F5]">
+                    <span>{t.tabs.learn}</span>
+                    <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                  </div>
+                </button>
+
+                {/* Card 3: Train (Puzzles & Bots) */}
+                <button
+                  type="button"
+                  onClick={() => openView("train")}
+                  className="group text-left rounded-3xl bg-[#302E2B] border border-white/[0.07] hover:border-[#F7B731]/70 p-6 shadow-sm transition-all active:scale-[0.99] flex flex-col justify-between gap-5"
+                >
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="h-12 w-12 rounded-2xl bg-[#F7B731]/18 border border-[#F7B731]/35 text-[#F7B731] flex items-center justify-center">
+                        <Swords className="w-6 h-6" />
+                      </span>
+                      <Badge tone="yellow">{t.homeTrainBadge}</Badge>
+                    </div>
+                    <div className="space-y-1.5">
+                      <h2 className="text-lg font-extrabold text-[#F3F1EC] tracking-tight">
+                        {t.homeTrainTitle}
+                      </h2>
+                      <p className="text-xs sm:text-[13px] text-[#B2ADA6] leading-relaxed">
+                        {t.homeTrainDesc}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between pt-3 border-t border-white/[0.06] text-xs font-bold text-[#FCD34D]">
+                    <span>{t.tabs.train}</span>
+                    <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                  </div>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* FOCUSED MODES (Lazy-loaded on first visit, cached for 0ms instant return) */}
+          {visited.analyze && (
+            <div className={`flex-1 min-h-0 flex-col lg:overflow-hidden ${view === "analyze" ? "flex" : "hidden"}`}>
+              <AnalyzeTab onOpenAccountModal={openAccountModal} />
+            </div>
+          )}
+          {visited.learn && (
+            <div className={`flex-1 min-h-0 flex-col lg:overflow-hidden ${view === "learn" ? "flex" : "hidden"}`}>
+              <LearnTab onOpenAccountModal={openAccountModal} />
+            </div>
+          )}
+          {visited.train && (
+            <div className={`flex-1 min-h-0 flex-col lg:overflow-hidden ${view === "train" ? "flex" : "hidden"}`}>
+              <TrainTab goAnalyze={goAnalyze} />
+            </div>
+          )}
+        </main>
+      </div>
 
       {/* Settings Bottom Sheet (Theme, Language, Sound, Custom Coach Avatar & Name) */}
       <BottomSheet
@@ -526,7 +659,6 @@ function Shell() {
         icon={<HelpCircle className="w-5 h-5 text-[#58B4EE]" />}
       >
         <div className="space-y-3.5 text-xs">
-          {/* Evaluation Score */}
           <div className="rounded-2xl bg-[#262421] border border-white/[0.06] p-3 space-y-2">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <span className="font-extrabold text-[#F3F1EC]">{t.guideEvalTitle}</span>
@@ -540,7 +672,6 @@ function Shell() {
             <p className="text-[#B2ADA6] leading-relaxed">{t.guideEvalDesc}</p>
           </div>
 
-          {/* Move Annotations */}
           <div className="rounded-2xl bg-[#262421] border border-white/[0.06] p-3 space-y-2.5">
             <div className="font-extrabold text-[#F3F1EC]">{t.guideBadgesTitle}</div>
             <ul className="space-y-2">
@@ -575,7 +706,6 @@ function Shell() {
             </ul>
           </div>
 
-          {/* Rushed Move */}
           <div className="rounded-2xl bg-[#262421] border border-white/[0.06] p-3 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="font-extrabold text-[#F3F1EC] flex items-center gap-1.5">
@@ -589,7 +719,6 @@ function Shell() {
             <p className="text-[#B2ADA6] leading-relaxed">{t.guideRushedDesc}</p>
           </div>
 
-          {/* How Coach & Puzzles Work */}
           <div className="rounded-2xl bg-[#262421] border border-white/[0.06] p-3 space-y-1.5">
             <div className="font-extrabold text-[#F3F1EC] flex items-center gap-1.5">
               <Sparkles className="w-4 h-4 text-[#81B64C]" />

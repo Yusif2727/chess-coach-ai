@@ -27,6 +27,7 @@ export const KEYS = {
   lang: "cc.lang",
   theme: "cc.theme",
   coachProfile: "cc.coachProfile",
+  learnLevel: "cc.learnLevel",
   puzzleProgress: "cc.puzzleProgress",
   openingMastery: "cc.openingMastery",
   usernames: "cc.usernames",

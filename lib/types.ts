@@ -1,5 +1,6 @@
 export type Lang = "en" | "az";
 export type Theme = "dark" | "light";
+export type LearnLevel = "beginner" | "intermediate" | "advanced";
 export type Platform = "chesscom" | "lichess" | "bot";
 
 export interface CoachProfile {
@@ -216,6 +217,25 @@ export interface CoachChatRequest {
 export interface CoachChatResponse {
   source: "gemini" | "fallback";
   answer: string;
+}
+
+export interface TutorUserSummary {
+  username: string;
+  gamesCount: number;
+  whiteWinrate?: number;
+  blackWinrate?: number;
+  bestWhite?: string;
+  weakWhite?: string;
+  bestBlack?: string;
+  weakBlack?: string;
+}
+
+export interface TutorChatRequest {
+  lang?: Lang;
+  level: LearnLevel;
+  question: string;
+  messages?: CoachChatMessage[];
+  userSummary?: TutorUserSummary;
 }
 
 export interface PuzzleAltMove {
