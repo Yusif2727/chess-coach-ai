@@ -240,9 +240,9 @@ export default function OpeningsTab({
   );
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+    <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
       {/* Sticky Clean 4-Category Pill Switcher */}
-      <div className="sticky top-0 z-20 shrink-0 px-3 lg:px-6 py-2 border-b border-white/[0.06] bg-[#302E2B]/95 backdrop-blur-xs">
+      <div className="shrink-0 z-20 px-3 lg:px-6 py-2 border-b border-white/[0.06] bg-[#302E2B]/95 backdrop-blur-xs">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
             {categoryTabs.map((item) => {
@@ -316,7 +316,7 @@ export default function OpeningsTab({
             </Card>
           </div>
         ) : (
-          <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[minmax(360px,440px)_1fr] lg:gap-6 lg:px-6 lg:py-4 overflow-hidden">
+          <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[minmax(360px,440px)_1fr] lg:gap-6 lg:px-6 lg:py-4 lg:overflow-hidden">
             {/* Desktop Left: Color Summary + Selected Personal Opening Deviation Board */}
             <div className="hidden lg:flex flex-col gap-3 min-h-0 overflow-y-auto no-scrollbar pb-4">
               {colorCards}
@@ -345,7 +345,7 @@ export default function OpeningsTab({
             </div>
 
             {/* Right / Mobile Scrollable List */}
-            <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-0 pt-2.5 lg:pt-0 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 space-y-2.5 no-scrollbar">
+            <div className="flex-1 min-h-0 lg:overflow-y-auto px-3 lg:px-0 pt-2.5 lg:pt-0 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 space-y-2.5 no-scrollbar">
               <div className="lg:hidden">{colorCards}</div>
               {coachTipBox}
               <ul className="space-y-2">
@@ -370,7 +370,7 @@ export default function OpeningsTab({
         )
       ) : (
         /* ================= CATALOG CATEGORIES (White Attacks / Black Defenses / Legends & Traps) ================= */
-        <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[minmax(400px,470px)_1fr] lg:gap-6 lg:px-6 lg:py-4 overflow-hidden">
+        <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[minmax(400px,470px)_1fr] lg:gap-6 lg:px-6 lg:py-4 lg:overflow-hidden">
           {/* DESKTOP LEFT: Focused Learn & Drill Studio */}
           <div className="hidden lg:flex flex-col min-h-0 overflow-y-auto no-scrollbar pb-4">
             {activeCatalogOpening && (
@@ -386,7 +386,7 @@ export default function OpeningsTab({
           </div>
 
           {/* RIGHT (Desktop: Card List) / MOBILE: Either Clean Card Grid OR Focused Mobile Studio */}
-          <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-0 pt-3 lg:pt-0 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 no-scrollbar">
+          <div className="flex-1 min-h-0 lg:overflow-y-auto px-3 lg:px-0 pt-3 lg:pt-0 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 no-scrollbar">
             {/* Mobile Focused Studio View */}
             {mobileDetailOpen && activeCatalogOpening ? (
               <div className="lg:hidden space-y-2.5">

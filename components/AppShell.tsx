@@ -202,7 +202,7 @@ function Shell() {
 
   return (
     <>
-      <div className="h-full w-full max-w-lg md:max-w-3xl lg:max-w-6xl mx-auto overflow-hidden flex flex-col bg-[#262421] text-[#F3F1EC] lg:border-x lg:border-white/[0.05]">
+      <div className="min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden w-full max-w-lg md:max-w-3xl lg:max-w-6xl mx-auto flex flex-col bg-[#262421] text-[#F3F1EC] lg:border-x lg:border-white/[0.05]">
         {/* Global Account Error Toast */}
         <AnimatePresence>
           {accountErrors.length > 0 && (
@@ -313,29 +313,29 @@ function Shell() {
       </header>
 
       {/* Main Content Area: Persistent visited tabs toggled via CSS for 0ms instant switching */}
-      <main className="flex-1 min-h-0 overflow-hidden relative flex flex-col">
-        <div className={`flex-1 min-h-0 flex-col overflow-hidden ${tab === "analyze" ? "flex" : "hidden"}`}>
+      <main className="flex-1 min-h-0 lg:overflow-hidden relative flex flex-col">
+        <div className={`flex-1 min-h-0 flex-col lg:overflow-hidden ${tab === "analyze" ? "flex" : "hidden"}`}>
           <AnalyzeTab onOpenAccountModal={openAccountModal} />
         </div>
         {visitedTabs.openings && (
-          <div className={`flex-1 min-h-0 flex-col overflow-hidden ${tab === "openings" ? "flex" : "hidden"}`}>
+          <div className={`flex-1 min-h-0 flex-col lg:overflow-hidden ${tab === "openings" ? "flex" : "hidden"}`}>
             <OpeningsTab goAnalyze={goAnalyze} onOpenAccountModal={openAccountModal} />
           </div>
         )}
         {visitedTabs.train && (
-          <div className={`flex-1 min-h-0 flex-col overflow-hidden ${tab === "train" ? "flex" : "hidden"}`}>
+          <div className={`flex-1 min-h-0 flex-col lg:overflow-hidden ${tab === "train" ? "flex" : "hidden"}`}>
             <TrainTab goAnalyze={goAnalyze} />
           </div>
         )}
       </main>
       </div>
 
-      {/* Mobile-Only Fixed Bottom Navigation (< 1024px) — Compact py-2 + ONLY env(safe-area-inset-bottom) */}
+      {/* Mobile-Only Fixed Bottom Navigation (< 1024px) — Compact Safari pb-2; exact tight standalone inset */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#302E2B] border-t border-white/[0.06] pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgba(0,0,0,0.18)]"
+        className="mobile-bottom-nav lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#302E2B] border-t border-white/[0.06] shadow-[0_-4px_20px_rgba(0,0,0,0.18)]"
       >
-        <div className="max-w-lg mx-auto grid grid-cols-3 py-2">
+        <div className="max-w-lg mx-auto grid grid-cols-3 pt-2">
           {navItems.map((item) => {
             const active = tab === item.id;
             const Icon = item.Icon;

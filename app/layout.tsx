@@ -55,7 +55,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           }}
         />
       </head>
-      <body className="h-full w-full text-[#F3F1EC] antialiased overflow-hidden">{children}</body>
+      <body className="min-h-[100dvh] w-full text-[#F3F1EC] antialiased">{children}</body>
     </html>
   );
 }

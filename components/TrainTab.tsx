@@ -135,9 +135,9 @@ export default function TrainTab({ goAnalyze }: { goAnalyze: () => void }) {
   const packPct = Math.round((packSolvedCount / TACTICS_PACK.length) * 100);
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Sticky Top Switcher: Puzzles | Play Bot + Source + Streak/XP */}
-      <div className="sticky top-0 z-20 shrink-0 px-3 lg:px-6 py-2 border-b border-white/[0.06] bg-[#302E2B]/95 backdrop-blur-xs space-y-2">
+    <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden">
+      {/* Top Switcher: Puzzles | Play Bot + Source + Streak/XP */}
+      <div className="shrink-0 z-20 px-3 lg:px-6 py-2 border-b border-white/[0.06] bg-[#302E2B]/95 backdrop-blur-xs space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex-1 max-w-xs p-1 rounded-xl bg-[#262421] border border-white/[0.06] grid grid-cols-2">
             {(
@@ -320,7 +320,7 @@ export default function TrainTab({ goAnalyze }: { goAnalyze: () => void }) {
       </div>
 
       {/* Main Scrollable Content Area with Generous iOS Fixed-Nav Clearance */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 lg:px-6 pt-3 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 no-scrollbar">
+      <div className="flex-1 min-h-0 lg:overflow-y-auto px-3 lg:px-6 pt-3 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-6 no-scrollbar">
         {mode === "bot" ? (
           <PlayBotPanel goAnalyze={goAnalyze} />
         ) : source === "pack" && activePack ? (
