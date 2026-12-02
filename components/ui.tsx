@@ -49,7 +49,7 @@ export function Badge({
     yellow: "bg-[#F7B731]/18 text-[#FCD34D] border-[#F7B731]/30",
     green: "bg-[#81B64C]/20 text-[#A3D96C] border-[#81B64C]/35",
     sky: "bg-[#58B4EE]/18 text-[#7CC7F5] border-[#58B4EE]/30",
-    violet: "bg-[#F7B731]/18 text-[#FCD34D] border-[#F7B731]/30",
+    violet: "bg-[#A78BFA]/18 text-[#C4B5FD] border-[#A78BFA]/35",
   };
   return (
     <span

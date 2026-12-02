@@ -238,6 +238,23 @@ export interface TutorChatRequest {
   userSummary?: TutorUserSummary;
 }
 
+export interface GmSelfPlayReviewRequest {
+  lang?: Lang;
+  scenarioTitle: string;
+  startFen: string;
+  finalFen: string;
+  movesSan: string[];
+  userVerdict: "white" | "equal" | "black";
+  engineEvalCp: number;
+  engineMate?: number | null;
+  bestSan?: string;
+}
+
+export interface GmSelfPlayReviewResponse {
+  source: "gemini" | "fallback";
+  critique: string;
+}
+
 export interface PuzzleAltMove {
   uci: string;
   san: string;

@@ -4,6 +4,7 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  Brain,
   ChevronDown,
   Crown,
   Flame,
@@ -52,8 +53,12 @@ const TrainTab = dynamic(() => import("./TrainTab"), {
   ssr: false,
   loading: () => <ModeSkeleton />,
 });
+const GmThinkingTab = dynamic(() => import("./GmThinkingTab"), {
+  ssr: false,
+  loading: () => <ModeSkeleton />,
+});
 
-type View = "home" | "analyze" | "learn" | "train";
+type View = "home" | "analyze" | "learn" | "train" | "gm";
 
 /** Center-crops and compresses any uploaded image to a crisp 160x160 JPEG data URL (~8–12 KB). */
 function compressAvatarFile(file: File): Promise<string> {
@@ -91,6 +96,7 @@ function Shell() {
     analyze: false,
     learn: false,
     train: false,
+    gm: false,
   });
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -181,6 +187,7 @@ function Shell() {
       activeColor: "text-[#F7B731]",
       badge: pendingCount > 0 ? pendingCount : undefined,
     },
+    { id: "gm", label: t.tabs.gm, Icon: Brain, activeColor: "text-[#A78BFA]" },
   ];
 
   async function handleSaveAccounts(e: React.FormEvent) {
@@ -395,33 +402,35 @@ function Shell() {
                 </div>
               </div>
 
-              {/* 3 Spacious, High-Contrast Mode Cards */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              {/* 4 Balanced High-Contrast Mode Cards (2x2 Grid on Mobile & Desktop) */}
+              <div className="grid grid-cols-2 gap-3 sm:gap-4">
                 {/* Card 1: Analyze Game */}
                 <button
                   type="button"
                   onClick={() => openView("analyze")}
-                  className="group text-left rounded-3xl bg-[#302E2B] border border-white/[0.07] hover:border-[#81B64C]/70 p-6 shadow-sm transition-all active:scale-[0.99] flex flex-col justify-between gap-5"
+                  className="group text-left rounded-2xl sm:rounded-3xl bg-[#302E2B] border border-white/[0.07] hover:border-[#81B64C]/70 p-4 sm:p-6 shadow-sm transition-all active:scale-[0.98] flex flex-col justify-between gap-4 sm:gap-5"
                 >
-                  <div className="space-y-4">
+                  <div className="space-y-3 sm:space-y-4">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="h-12 w-12 rounded-2xl bg-[#81B64C]/18 border border-[#81B64C]/35 text-[#81B64C] flex items-center justify-center">
-                        <Sparkles className="w-6 h-6" />
+                      <span className="h-10 w-10 sm:h-12 sm:w-12 rounded-xl sm:rounded-2xl bg-[#81B64C]/18 border border-[#81B64C]/35 text-[#81B64C] flex items-center justify-center shrink-0">
+                        <Sparkles className="w-5 h-5 sm:w-6 sm:h-6" />
                       </span>
-                      <Badge tone="green">{t.homeAnalyzeBadge}</Badge>
+                      <Badge tone="green" className="hidden sm:inline-flex">
+                        {t.homeAnalyzeBadge}
+                      </Badge>
                     </div>
-                    <div className="space-y-1.5">
-                      <h2 className="text-lg font-extrabold text-[#F3F1EC] tracking-tight">
+                    <div className="space-y-1 sm:space-y-1.5">
+                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#F3F1EC] tracking-tight leading-snug">
                         {t.homeAnalyzeTitle}
                       </h2>
-                      <p className="text-xs sm:text-[13px] text-[#B2ADA6] leading-relaxed">
+                      <p className="text-[11px] sm:text-[13px] text-[#B2ADA6] leading-snug sm:leading-relaxed">
                         {t.homeAnalyzeDesc}
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between pt-3 border-t border-white/[0.06] text-xs font-bold text-[#A3D96C]">
-                    <span>{t.tabs.analyze}</span>
-                    <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                  <div className="flex items-center justify-between pt-2.5 sm:pt-3 border-t border-white/[0.06] text-[11px] sm:text-xs font-bold text-[#A3D96C]">
+                    <span className="truncate">{t.tabs.analyze}</span>
+                    <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
                   </div>
                 </button>
 
@@ -429,27 +438,29 @@ function Shell() {
                 <button
                   type="button"
                   onClick={() => openView("learn")}
-                  className="group text-left rounded-3xl bg-[#302E2B] border border-white/[0.07] hover:border-[#58B4EE]/70 p-6 shadow-sm transition-all active:scale-[0.99] flex flex-col justify-between gap-5"
+                  className="group text-left rounded-2xl sm:rounded-3xl bg-[#302E2B] border border-white/[0.07] hover:border-[#58B4EE]/70 p-4 sm:p-6 shadow-sm transition-all active:scale-[0.98] flex flex-col justify-between gap-4 sm:gap-5"
                 >
-                  <div className="space-y-4">
+                  <div className="space-y-3 sm:space-y-4">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="h-12 w-12 rounded-2xl bg-[#58B4EE]/18 border border-[#58B4EE]/35 text-[#58B4EE] flex items-center justify-center">
-                        <GraduationCap className="w-6 h-6" />
+                      <span className="h-10 w-10 sm:h-12 sm:w-12 rounded-xl sm:rounded-2xl bg-[#58B4EE]/18 border border-[#58B4EE]/35 text-[#58B4EE] flex items-center justify-center shrink-0">
+                        <GraduationCap className="w-5 h-5 sm:w-6 sm:h-6" />
                       </span>
-                      <Badge tone="sky">{t.homeLearnBadge}</Badge>
+                      <Badge tone="sky" className="hidden sm:inline-flex">
+                        {t.homeLearnBadge}
+                      </Badge>
                     </div>
-                    <div className="space-y-1.5">
-                      <h2 className="text-lg font-extrabold text-[#F3F1EC] tracking-tight">
+                    <div className="space-y-1 sm:space-y-1.5">
+                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#F3F1EC] tracking-tight leading-snug">
                         {t.homeLearnTitle}
                       </h2>
-                      <p className="text-xs sm:text-[13px] text-[#B2ADA6] leading-relaxed">
+                      <p className="text-[11px] sm:text-[13px] text-[#B2ADA6] leading-snug sm:leading-relaxed">
                         {t.homeLearnDesc}
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between pt-3 border-t border-white/[0.06] text-xs font-bold text-[#7CC7F5]">
-                    <span>{t.tabs.learn}</span>
-                    <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                  <div className="flex items-center justify-between pt-2.5 sm:pt-3 border-t border-white/[0.06] text-[11px] sm:text-xs font-bold text-[#7CC7F5]">
+                    <span className="truncate">{t.tabs.learn}</span>
+                    <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
                   </div>
                 </button>
 
@@ -457,27 +468,59 @@ function Shell() {
                 <button
                   type="button"
                   onClick={() => openView("train")}
-                  className="group text-left rounded-3xl bg-[#302E2B] border border-white/[0.07] hover:border-[#F7B731]/70 p-6 shadow-sm transition-all active:scale-[0.99] flex flex-col justify-between gap-5"
+                  className="group text-left rounded-2xl sm:rounded-3xl bg-[#302E2B] border border-white/[0.07] hover:border-[#F7B731]/70 p-4 sm:p-6 shadow-sm transition-all active:scale-[0.98] flex flex-col justify-between gap-4 sm:gap-5"
                 >
-                  <div className="space-y-4">
+                  <div className="space-y-3 sm:space-y-4">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="h-12 w-12 rounded-2xl bg-[#F7B731]/18 border border-[#F7B731]/35 text-[#F7B731] flex items-center justify-center">
-                        <Swords className="w-6 h-6" />
+                      <span className="h-10 w-10 sm:h-12 sm:w-12 rounded-xl sm:rounded-2xl bg-[#F7B731]/18 border border-[#F7B731]/35 text-[#F7B731] flex items-center justify-center shrink-0">
+                        <Swords className="w-5 h-5 sm:w-6 sm:h-6" />
                       </span>
-                      <Badge tone="yellow">{t.homeTrainBadge}</Badge>
+                      <Badge tone="yellow" className="hidden sm:inline-flex">
+                        {t.homeTrainBadge}
+                      </Badge>
                     </div>
-                    <div className="space-y-1.5">
-                      <h2 className="text-lg font-extrabold text-[#F3F1EC] tracking-tight">
+                    <div className="space-y-1 sm:space-y-1.5">
+                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#F3F1EC] tracking-tight leading-snug">
                         {t.homeTrainTitle}
                       </h2>
-                      <p className="text-xs sm:text-[13px] text-[#B2ADA6] leading-relaxed">
+                      <p className="text-[11px] sm:text-[13px] text-[#B2ADA6] leading-snug sm:leading-relaxed">
                         {t.homeTrainDesc}
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between pt-3 border-t border-white/[0.06] text-xs font-bold text-[#FCD34D]">
-                    <span>{t.tabs.train}</span>
-                    <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                  <div className="flex items-center justify-between pt-2.5 sm:pt-3 border-t border-white/[0.06] text-[11px] sm:text-xs font-bold text-[#FCD34D]">
+                    <span className="truncate">{t.tabs.train}</span>
+                    <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+                  </div>
+                </button>
+
+                {/* Card 4: GM Thinking */}
+                <button
+                  type="button"
+                  onClick={() => openView("gm")}
+                  className="group text-left rounded-2xl sm:rounded-3xl bg-[#302E2B] border border-white/[0.07] hover:border-[#A78BFA]/70 p-4 sm:p-6 shadow-sm transition-all active:scale-[0.98] flex flex-col justify-between gap-4 sm:gap-5"
+                >
+                  <div className="space-y-3 sm:space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="h-10 w-10 sm:h-12 sm:w-12 rounded-xl sm:rounded-2xl bg-[#A78BFA]/18 border border-[#A78BFA]/35 text-[#A78BFA] flex items-center justify-center shrink-0">
+                        <Brain className="w-5 h-5 sm:w-6 sm:h-6" />
+                      </span>
+                      <Badge tone="violet" className="hidden sm:inline-flex">
+                        {t.homeGmBadge}
+                      </Badge>
+                    </div>
+                    <div className="space-y-1 sm:space-y-1.5">
+                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#F3F1EC] tracking-tight leading-snug">
+                        {t.homeGmTitle}
+                      </h2>
+                      <p className="text-[11px] sm:text-[13px] text-[#B2ADA6] leading-snug sm:leading-relaxed">
+                        {t.homeGmDesc}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between pt-2.5 sm:pt-3 border-t border-white/[0.06] text-[11px] sm:text-xs font-bold text-[#C4B5FD]">
+                    <span className="truncate">{t.tabs.gm}</span>
+                    <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
                   </div>
                 </button>
               </div>
@@ -498,6 +541,11 @@ function Shell() {
           {visited.train && (
             <div className={`flex-1 min-h-0 flex-col lg:overflow-hidden ${view === "train" ? "flex" : "hidden"}`}>
               <TrainTab goAnalyze={goAnalyze} />
+            </div>
+          )}
+          {visited.gm && (
+            <div className={`flex-1 min-h-0 flex-col lg:overflow-hidden ${view === "gm" ? "flex" : "hidden"}`}>
+              <GmThinkingTab />
             </div>
           )}
         </main>

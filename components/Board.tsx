@@ -169,7 +169,7 @@ const Board = memo(function Board({
 
   const boardArrows = useMemo(
     () =>
-      arrows.slice(0, 1).map((a) => ({
+      arrows.slice(0, 4).map((a) => ({
         startSquare: a.from,
         endSquare: a.to,
         color: a.color ?? "rgba(129, 182, 76, 0.88)",
